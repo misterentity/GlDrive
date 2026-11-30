@@ -492,11 +492,26 @@ public class FtpSearchService : IDisposable
         var report = new IndexCrawlReport();
         progress?.Report("Building search index...");
 
+        // Index crawls can span thousands of directories. Allow one extra borrow
+        // per rebuild so a transport outage cannot double the crawl's login pressure.
+        var retryAvailable = true;
+        async Task<FtpListItem[]> ListForIndex(string path, CancellationToken token)
+        {
+            try { return await ListViaPool(path, token); }
+            catch (Exception ex) when (retryAvailable && !token.IsCancellationRequested &&
+                ex is not OperationCanceledException && IsTransientListingFailure(ex))
+            {
+                retryAvailable = false;
+                await Task.Delay(_listingRetryDelay, token);
+                return await ListViaPool(path, token);
+            }
+        }
+
         foreach (var searchPath in options.Paths)
         {
             if (report.Aborted) break;
             var root = NormalizeSearchRoot(searchPath);
-            await CrawlForIndex(ListViaPool, root, root, 0, options.MaxDepth, entries, report, ct);
+            await CrawlForIndex(ListForIndex, root, root, 0, options.MaxDepth, entries, report, ct);
         }
 
         List<IndexEntry> previous;

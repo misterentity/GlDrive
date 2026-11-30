@@ -16,6 +16,26 @@ public sealed class SearchDetailedOutcomeTests
     private static DataCommandRejectedException Denied() => new("LIST", new FtpReply { Code = "550", Message = "Permission denied" }, true);
 
     [Theory]
+    [InlineData("FTP transfer did not complete: 421 Timeout (300 seconds): closing control connection.")]
+    [InlineData("Timed out trying to read data from the socket stream!")]
+    public async Task Index_refresh_recovers_one_transient_listing_per_crawl(string message)
+    {
+        var paths = new List<string>();
+        await using var f = new Fixture(new() { SearchPaths = ["/TV", "/Movies"], MaxDepth = 0 },
+            (path, _) =>
+            {
+                paths.Add(path);
+                if (paths.Count != 2) throw new System.IO.IOException(message);
+                return Task.FromResult(new[] { Dir("/TV/Fixture") });
+            }, Unsupported);
+        await f.Search.RefreshIndex();
+        Assert.Equal(new[] { "/TV", "/TV", "/Movies" }, paths);
+        var snapshot = f.Search.GetCachedIndexSnapshot();
+        Assert.True(snapshot.IsPartial);
+        Assert.Contains(snapshot.Entries, entry => entry.ReleaseName == "Fixture");
+    }
+
+    [Theory]
     [InlineData("Small.Prophets.S01.1080p.WEB-GROUP", "prophets 1080p", true)]
     [InlineData("Small_Prophets-S01.1080p", "1080P small", true)]
     [InlineData("Small.Prophets.S01.720p", "small 1080p", false)]
