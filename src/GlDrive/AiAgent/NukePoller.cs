@@ -48,7 +48,9 @@ public sealed class NukePoller : IDisposable
         // A pool being initialized is not "exhausted", but borrowing it would
         // start another login alongside the mount's own recovery attempt.
         () => ms.CurrentState == MountState.Connected && ms.Pool is { IsExhausted: false },
-        ct => ReadNukesAsync(ms.Pool!, getFallbackPool?.Invoke(), ct));
+        ct => ms.Pool is { } pool
+            ? ReadNukesAsync(pool, getFallbackPool?.Invoke(), ct)
+            : Task.FromException<FtpReply>(new IOException("Mount FTP pool is unavailable")));
 
     internal NukePoller(TelemetryRecorder recorder, Func<IEnumerable<PollTarget>> getTargets,
         NukeCursorStore cursors, string aiDataRoot, int intervalHours,
@@ -97,7 +99,7 @@ public sealed class NukePoller : IDisposable
 
                     using var cts = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
                     cts.CancelAfter(_pollTimeout);
-                    var reply = await target.ReadNukes(cts.Token);
+                    var reply = await ReadWithSessionRecoveryAsync(target.ReadNukes, cts.Token);
                     cts.Token.ThrowIfCancellationRequested();
                     if (!reply.Success) { BumpFail(serverId); continue; }
 
@@ -169,6 +171,22 @@ public sealed class NukePoller : IDisposable
                 _polling = false;
                 if (_disposed) _shutdown.Dispose();
             }
+        }
+    }
+
+    private static async Task<FtpReply> ReadWithSessionRecoveryAsync(
+        Func<CancellationToken, Task<FtpReply>> read, CancellationToken ct)
+    {
+        try
+        {
+            return await read(ct);
+        }
+        catch (FtpCommandException ex) when (ex.CompletionCode == "421")
+        {
+            // The closed lease was discarded before the exception reached this point.
+            // Repeat this read once under the same poll deadline and pool admission limits.
+            ct.ThrowIfCancellationRequested();
+            return await read(ct);
         }
     }
 

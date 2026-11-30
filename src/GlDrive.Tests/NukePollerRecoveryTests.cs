@@ -33,6 +33,31 @@ public sealed class NukePollerRecoveryTests : IDisposable
     };
 
     [Theory]
+    [InlineData("421", false, 2, true)]
+    [InlineData("421", true, 2, false)]
+    [InlineData("550", false, 1, false)]
+    public async Task Poll_retries_only_a_closed_session_once(string code, bool repeatFailure,
+        int expectedReads, bool expectObservation)
+    {
+        var reads = 0;
+        var observations = 0;
+        var tokens = new List<CancellationToken>();
+        using var poller = Create(() => [new("site", () => true, ct =>
+        {
+            tokens.Add(ct);
+            if (++reads == 1 || repeatFailure)
+                throw new FtpCommandException(new FtpReply { Code = code, Message = "fixture" });
+            return Task.FromResult(Success());
+        })]);
+        poller.NukeObserved += (_, _) => observations++;
+        await poller.PollAllAsync();
+        Assert.Equal(expectedReads, reads);
+        Assert.Single(tokens.Distinct());
+        Assert.Equal(expectObservation ? 1 : 0, observations);
+        Assert.Equal(expectObservation, _cursors.Get("site") != DateTime.MinValue);
+    }
+
+    [Theory]
     [InlineData(MountState.Unmounted)]
     [InlineData(MountState.Connecting)]
     [InlineData(MountState.Reconnecting)]
