@@ -52,6 +52,25 @@ public sealed class DigesterParseSkipVisibilityTests
     }
 
     [Fact]
+    public void LeadingPaddingPreservesCompleteRowsAndFlagsIncompleteEvidence()
+    {
+        var root = NewRoot();
+        try
+        {
+            var day = new DateTime(2026, 8, 25);
+            File.WriteAllText(Path.Combine(root, "races-20260825.jsonl"),
+                new string('\0', 728) + RaceRow("recovered") + "\n" + "{broken\0row}\n");
+            var reader = new LogDigester(root);
+            Assert.Single(reader.ReadStream<RaceOutcomeEvent>("races", day, day));
+            Assert.Equal(1, reader.ParseSkips);
+            File.WriteAllText(Path.Combine(root, "races-20260825.jsonl"), "\0" + RaceRow("recovered"));
+            Assert.False(reader.Build(1, day).Races.WinnerEvidenceComplete);
+            Assert.Equal(0, reader.ParseSkips);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void CleanFile_ReportsNoSkips()
     {
         // Guards against a counter that always fires — the failure mode that makes a

@@ -12,6 +12,7 @@ public sealed class LogDigester
     private readonly Func<string, Stream> _openRead;
     private readonly Func<IReadOnlyList<WishlistItem>>? _wishlist;
     private int _parseSkips;
+    private int _paddedRows;
 
     public LogDigester(string aiDataRoot, Func<IReadOnlyList<WishlistItem>>? wishlist = null) : this(aiDataRoot,
         path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), wishlist) { }
@@ -41,7 +42,7 @@ public sealed class LogDigester
         var reader = new LogDigester(_aiDataRoot, _openRead);
         var races = new RacesDigester().Build(reader.ReadStream<RaceOutcomeEvent>("races",
             now.AddDays(-Math.Clamp(windowDays, 1, 30)).Date, now));
-        races.WinnerEvidenceComplete = reader.ParseSkips == 0;
+        races.WinnerEvidenceComplete = reader.ParseSkips == 0 && reader._paddedRows == 0;
         return races;
     }
 
@@ -51,6 +52,7 @@ public sealed class LogDigester
         var now = nowOverride ?? DateTime.Now;
         var windowStart = now.AddDays(-windowDays).Date;
         _parseSkips = 0;
+        _paddedRows = 0;
         var bundle = new DigestBundle
         {
             WindowStart = windowStart.ToString("O"),
@@ -58,7 +60,7 @@ public sealed class LogDigester
         };
 
         bundle.Races           = new RacesDigester().Build(ReadStream<RaceOutcomeEvent>("races", windowStart, now, cancellationToken));
-        bundle.Races.WinnerEvidenceComplete = _parseSkips == 0;
+        bundle.Races.WinnerEvidenceComplete = _parseSkips == 0 && _paddedRows == 0;
         bundle.Nukes           = new NukesDigester().Build(ReadStream<NukeDetectedEvent>("nukes", windowStart, now, cancellationToken));
         bundle.SiteHealth      = new SiteHealthDigester().Build(ReadStream<SiteHealthEvent>("site-health", windowStart, now, cancellationToken));
         bundle.Announces       = new AnnouncesDigester().Build(ReadStream<AnnounceNoMatchEvent>("announces-nomatch", windowStart, now, cancellationToken));
@@ -81,6 +83,9 @@ public sealed class LogDigester
             // evidence pointer for the section→folder learning rows so the AiAgent audit trail can cite source events
             ["matchedAnnounces"]  = $"matched-announces-{now:yyyyMMdd}.jsonl"
         };
+
+        if (_paddedRows > 0)
+            Log.Warning("Digest observed leading NUL padding on {Count} telemetry row read(s). Earlier bytes may be missing", _paddedRows);
 
         if (_parseSkips > 0)
             Log.Warning("Digest dropped {Count} unparseable telemetry row(s) from {Root} over the "
@@ -130,6 +135,12 @@ public sealed class LogDigester
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(line)) continue;
+                // A sparse gap after an interrupted append can precede a complete JSON row.
+                if (line[0] == '\0')
+                {
+                    _paddedRows++;
+                    line = line.TrimStart('\0');
+                }
                 T? v;
                 try { v = JsonSerializer.Deserialize<T>(line); }
                 catch (Exception ex)
