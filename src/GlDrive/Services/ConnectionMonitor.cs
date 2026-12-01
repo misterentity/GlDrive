@@ -221,9 +221,8 @@ public class ConnectionMonitor
             catch (Exception ex)
             {
                 FailureObserved?.Invoke(ex, true, attemptStarted);
-                // Detect BNC rate limiting (421 = service not available, 450 = too many connections)
                 if (ex is FtpCommandException ftpEx &&
-                    (ftpEx.CompletionCode is "421" or "450"))
+                    LoginAttemptGovernor.IsBncCooldown(ftpEx))
                 {
                     var bncCooldown = 7200; // 2 hours in seconds
                     Log.Warning("ConnectionMonitor[{Server}]: BNC rate-limit detected ({Code}: {Message}) — backing off for {Cooldown}s",

@@ -10,16 +10,22 @@ namespace GlDrive.Tests;
 public sealed class NewReleaseMonitorRecoveryTests
 {
     [Theory]
-    [InlineData("/recent")]
-    [InlineData("/recent/TV")]
-    public async Task ClosedSessionRetriesOnlyTheAffectedListing(string affectedPath)
+    [InlineData("/recent", false)]
+    [InlineData("/recent/TV", false)]
+    [InlineData("/recent", true)]
+    [InlineData("/recent/TV", true)]
+    public async Task ClosedSessionRetriesOnlyTheAffectedListing(string affectedPath, bool atCompletion)
     {
         var calls = new List<string>();
         var monitor = Monitor((path, _) =>
         {
             calls.Add(path);
             if (path == affectedPath && calls.Count(p => p == path) == 1)
-                throw new DataCommandRejectedException("TYPE A", new FtpReply { Code = "421" }, false);
+            {
+                var reply = new FtpReply { Code = "421", Message = "Timeout: closing control connection." };
+                if (atCompletion) CpsvDataHelper.ValidateCompletion(reply);
+                else throw new DataCommandRejectedException("TYPE A", reply, false);
+            }
             return Task.FromResult(path == "/recent" ? Dirs("TV") : Dirs("Example"));
         });
 

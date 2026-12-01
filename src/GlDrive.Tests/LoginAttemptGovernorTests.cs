@@ -215,6 +215,7 @@ public sealed class LoginAttemptGovernorTests : IDisposable
     // A bare 421/450 is how most daemons say "too many users"; a two-hour account hold on it
     // would stop racing from the source site for two hours on a login-limit reply.
     [Theory]
+    [InlineData("421", "Timeout (15 seconds): closing control connection.", false)]
     [InlineData("421", "Service unavailable", false)]
     [InlineData("450", "Too many connections", false)]
     [InlineData("421", "Too many users - try again later", false)]

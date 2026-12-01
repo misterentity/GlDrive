@@ -120,6 +120,8 @@ public static class CpsvDataHelper
 
     internal static void ValidateCompletion(FtpReply reply)
     {
+        if (reply.Code == "421")
+            throw new DataCommandRejectedException("Transfer completion", reply, controlChannelInSync: false);
         if (reply.Code is not ("226" or "250"))
             throw new IOException($"FTP transfer did not complete: {reply.Code} {reply.Message}");
     }
