@@ -8,6 +8,24 @@ namespace GlDrive.Tests;
 
 public sealed class ConnectionMonitorProbeTests
 {
+    [Theory]
+    [InlineData(null, 60, 60)]
+    [InlineData(30, 60, 60)]
+    [InlineData(90, 60, 90)]
+    [InlineData(30, null, 30)]
+    [InlineData(null, null, null)]
+    public void Empty_pool_observes_both_site_and_account_deadlines(int? site, int? account, int? expected)
+    {
+        static DateTime? Due(int? seconds) => seconds is int value ? DateTime.UnixEpoch.AddSeconds(value) : null;
+        Assert.Equal(Due(expected), ServerManager.ReconnectDeadline(Due(site), 0, () => Due(account)));
+    }
+
+    [Fact]
+    public void Existing_session_can_be_probed_during_a_new_login_hold()
+    {
+        Assert.Null(ServerManager.ReconnectDeadline(null, 1, () => throw new InvalidOperationException()));
+    }
+
     private sealed class ProbeClient(Func<Task<FtpReply>> execute) : AsyncFtpClient("example.invalid")
     {
         public bool Called { get; private set; }

@@ -133,7 +133,9 @@ public partial class ServerManager : IDisposable
             if (state == MountState.Connected) RecordSiteRecovery(serverConfig);
             ServerStateChanged?.Invoke(serverId, serverConfig.Name, state);
         };
-        service.RetryNotBeforeUtc = () => SiteRetryNotBefore(serverConfig);
+        service.RetryNotBeforeUtc = () => ReconnectDeadline(SiteRetryNotBefore(serverConfig),
+            service.Pool?.TotalCreated ?? 0,
+            () => GuardedFtpLogin.GetLoginBudget(FtpLoginAccount.From(serverConfig.Connection)).RetryAtUtc);
         service.ConnectionFailureObserved += (failure, connectAttempt, started) =>
             RecordSiteFailure(serverConfig, failure, started, connectAttempt);
 

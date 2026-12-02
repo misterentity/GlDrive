@@ -141,6 +141,15 @@ public partial class ServerManager
             catch (Exception ex) { Log.Warning(ex, "Site health notification could not be delivered"); }
     }
 
+    internal static DateTime? ReconnectDeadline(DateTime? siteDeadline, int existingConnections,
+        Func<DateTime?> loginDeadline)
+    {
+        // An existing session can answer the health probe without a new login.
+        if (existingConnections > 0) return siteDeadline;
+        var accountDeadline = loginDeadline();
+        return siteDeadline == null || accountDeadline > siteDeadline ? accountDeadline : siteDeadline;
+    }
+
     private DateTime? SiteRetryNotBefore(ServerConfig server)
     {
         if (!_config.Health.Enabled) return null;
