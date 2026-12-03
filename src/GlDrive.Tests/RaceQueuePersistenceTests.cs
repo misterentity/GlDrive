@@ -97,7 +97,7 @@ public sealed class RaceQueuePersistenceTests : IDisposable
             Race("A", TimeSpan.Zero, active: true) with
             {
                 SourceHints = [new("source", "tv-hd", "/incoming/A")],
-                ExpectedBytes = 123456789, PredictedSeconds = 45.5, PredictionBasis = "announced-size/route-speed"
+                CompleteSitesBeforeReconnect = ["first", "second"], ExpectedBytes = 123456789, PredictedSeconds = 45.5, PredictionBasis = "announced-size/route-speed"
             },
             Race("B", TimeSpan.Zero)
         };
@@ -186,8 +186,9 @@ public sealed class RaceQueuePersistenceTests : IDisposable
 
         public bool Equals(PersistedRace? x, PersistedRace? y) =>
             x is not null && y is not null &&
-            x with { ServerIds = Shared, SourceHints = SharedHints } == y with { ServerIds = Shared, SourceHints = SharedHints } &&
-            x.ServerIds.SequenceEqual(y.ServerIds) && x.SourceHints.SequenceEqual(y.SourceHints);
+            x with { ServerIds = Shared, SourceHints = SharedHints, CompleteSitesBeforeReconnect = Array.Empty<string>() } == y with { ServerIds = Shared, SourceHints = SharedHints, CompleteSitesBeforeReconnect = Array.Empty<string>() } &&
+            x.ServerIds.SequenceEqual(y.ServerIds) && x.SourceHints.SequenceEqual(y.SourceHints) &&
+            x.CompleteSitesBeforeReconnect.SequenceEqual(y.CompleteSitesBeforeReconnect);
 
         public int GetHashCode(PersistedRace obj) => obj.ReleaseName.GetHashCode();
     }
