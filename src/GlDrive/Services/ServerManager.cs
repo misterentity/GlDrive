@@ -743,6 +743,10 @@ public partial class ServerManager : IDisposable
             var defaultAutoRace = _config.Spread.AutoRaceOnNotification;
             var listener = new IrcAnnounceListener(serverConfig.Id, ircService,
                 serverConfig.Irc.AnnounceRules, defaultAutoRace, serverConfig.Irc.Channels);
+            listener.Trust = new AnnounceTrustGate(serverConfig.Id, ircService.WillEncrypt,
+                () => serverConfig.Irc.RequireEncryptedAnnounces,
+                message => IrcAttentionReceived?.Invoke(new(Alerts.AlertKind.General, Alerts.AlertSeverity.Warning,
+                    "IRC", message, serverConfig.Id, Incident: "irc-unauthenticated-announces", LocalOnly: true)));
             listener.SourceDown = () => _config.Health.Enabled && GetSiteHealth(serverConfig.Id) is
                 { FirstFailureUtc: not null, State: SiteHealthState.Down or SiteHealthState.Quarantined or SiteHealthState.AuthRejected };
             listener.ChannelAnnounceObserved += (serverId, channel, observedAt) =>
@@ -788,7 +792,12 @@ public partial class ServerManager : IDisposable
                     spread.JobEnded -= filler.OnJobEnded;
                 };
                 if (_announceListeners.TryGetValue(serverConfig.Id, out var announces))
+                {
                     announces.IsRequestTraffic = filler.IsRequestTraffic;
+                    filler.Trust = announces.Trust;
+                }
+                filler.ChannelSitebot = channel => serverConfig.Irc.Channels
+                    .FirstOrDefault(c => c.Name.Equals(channel, StringComparison.OrdinalIgnoreCase))?.Sitebot;
             }
             else filler.Dispose();
         }

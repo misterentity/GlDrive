@@ -15,6 +15,8 @@ public static class IrcLogSearch
     public const int MaximumResults = 200;
     public const int MaximumPatternLength = 512;
     private const int MaximumLineLength = 8192;
+    // An encrypted line is base64 of UTF-8, up to about four characters per character of text.
+    private const int MaximumStoredLineLength = MaximumLineLength * 4;
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(25);
     private static readonly TimeSpan SearchBudget = TimeSpan.FromSeconds(2);
     // The PM store can be flushing while a snapshot is requested. One outstanding
@@ -58,6 +60,7 @@ public static class IrcLogSearch
         Regex matcher;
         try { matcher = new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout); }
         catch (ArgumentException) { return Result("invalid-pattern"); }
+        var crypto = IrcLogCrypto.For(directory);
 
         void Add(DateTime timestamp, string target, string nick, string text, bool isPrivate)
         {
@@ -122,7 +125,7 @@ public static class IrcLogSearch
                             }
                             else if (!oversized && value != '\r')
                             {
-                                if (line.Length == MaximumLineLength) { oversized = true; partial = true; line.Clear(); }
+                                if (line.Length == MaximumStoredLineLength) { oversized = true; partial = true; line.Clear(); }
                                 else line.Append(value);
                             }
                         }
@@ -147,7 +150,8 @@ public static class IrcLogSearch
         void MatchLine(string line, DateTime date)
         {
             CheckBudget();
-            if (IrcLogStore.TryParseLine(line, date, out var entry))
+            if (!IrcLogCrypto.IsEncrypted(line) && line.Length > MaximumLineLength) { partial = true; return; }
+            if (IrcLogStore.TryParseLine(line, date, crypto, out var entry))
                 Add(entry.Timestamp, entry.Channel, entry.Nick, entry.Text, false);
         }
     }

@@ -36,7 +36,7 @@ public static class ServerInfoShare
         var irc = server.Irc;
         if (options.Ircd && !string.IsNullOrWhiteSpace(irc.Host))
         {
-            lines.Add(irc.UseTls ? $"IRC: {irc.Host}:+{irc.Port} (SSL)" : $"IRC: {irc.Host}:{irc.Port}");
+            lines.Add(irc.UseTls ? $"IRC: {irc.Host}:+{irc.Port} (SSL)" : $"IRC: {irc.Host}:{irc.Port} (plaintext)");
             if (options.IrcPassword && !string.IsNullOrEmpty(secrets.IrcPassword))
                 lines.Add($"IRC pass: {secrets.IrcPassword}");
             if (!string.IsNullOrWhiteSpace(irc.InviteNick))

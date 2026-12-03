@@ -10,7 +10,9 @@ public sealed record SiteInviteInfo(
     string? FtpHost, int? FtpPort, IReadOnlyList<string> AlternateFtp,
     string? IrcHost, int? IrcPort, bool IrcTls, string? IrcPassword,
     IReadOnlyList<SiteInviteChannel> Channels, string? InviteBot,
-    string? Username, string? Password)
+    string? Username, string? Password,
+    // Only an explicit "plaintext" / "no SSL"; a reply that is merely silent about TLS is not this.
+    bool IrcPlaintext = false)
 {
     public bool HasFtp => !string.IsNullOrWhiteSpace(FtpHost) && FtpPort is > 0 and <= 65535;
 }
@@ -28,6 +30,9 @@ public static partial class SiteInviteParser
 
     [GeneratedRegex(@"(?<![\w])(?<name>[#&][^\s,()\[\]]+)")]
     private static partial Regex ChannelRegex();
+
+    [GeneratedRegex(@"\bplain(?:text)?\b|\bno[n\s-]*(?:ssl|tls)\b|\bwithout\s+(?:ssl|tls)\b|\bunencrypted\b|\binsecure\b")]
+    private static partial Regex PlaintextRegex();
 
     [GeneratedRegex(@"\b(?:blowfish|fish|bf|fishkey|blow)\s*(?:key)?\s*[:=]?\s*(?<key>(?:cbc:)?[^\s,()]+)", RegexOptions.IgnoreCase)]
     private static partial Regex BlowfishRegex();
@@ -52,6 +57,7 @@ public static partial class SiteInviteParser
         string? name = null, ircHost = null, ircPassword = null, inviteBot = null, user = null, pass = null;
         int? ircPort = null;
         var ircTls = false;
+        var ircPlaintext = false;
         var ftp = new List<(string Host, int Port)>();
         var channels = new List<SiteInviteChannel>();
 
@@ -92,7 +98,8 @@ public static partial class SiteInviteParser
                     if (ircHost == null)
                     {
                         ircHost = host; ircPort = port;
-                        ircTls = hp.Groups["plus"].Success || lower.Contains("ssl") || lower.Contains("tls") || port is 6697 or 7000 or 9999;
+                        ircPlaintext = !hp.Groups["plus"].Success && PlaintextRegex().IsMatch(lower);
+                        ircTls = !ircPlaintext && (hp.Groups["plus"].Success || lower.Contains("ssl") || lower.Contains("tls") || port is 6697 or 7000 or 9999);
                     }
                 }
                 else if (!ftp.Contains((host, port))) ftp.Add((host, port));
@@ -120,7 +127,7 @@ public static partial class SiteInviteParser
         return new SiteInviteInfo(name,
             ftp.Count > 0 ? primary.Host : null, ftp.Count > 0 ? primary.Port : null,
             ftp.Skip(1).Select(f => $"{f.Host}:{f.Port}").ToArray(),
-            ircHost, ircPort, ircTls, ircPassword, channels, inviteBot, user, pass);
+            ircHost, ircPort, ircTls, ircPassword, channels, inviteBot, user, pass, ircPlaintext);
     }
 
     private static readonly HashSet<string> FileExtensions = new(StringComparer.OrdinalIgnoreCase)
