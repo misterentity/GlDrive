@@ -136,7 +136,7 @@ public class MountService : IDisposable
             var conn = _serverConfig.Connection;
             var loginGate = ServerLoginGateRegistry.GetOrCreate(
                 conn.Host, conn.Port, conn.Username,
-                _serverConfig.Pool.LoginCap, _serverConfig.Pool.LoginHeadroom);
+                _serverConfig.Pool.LoginCap, _serverConfig.Pool.LoginHeadroom, _serverConfig.Id);
             // Do not give this non-priority pool a higher local ceiling than the
             // gate can ever grant it. Otherwise a second concurrent main-pool
             // borrow tries to create a login, waits for an impossible permit, and
