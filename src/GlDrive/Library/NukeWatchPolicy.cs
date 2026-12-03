@@ -8,11 +8,15 @@ public static class NukeWatchPolicy
     private static readonly Regex DateToken = new(@"(?:^|[._ -])(?:19|20)\d{2}[._ -]\d{2}[._ -]\d{2}(?=$|[._ -])",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
+    // Linear-time and the input is capped at 1024 characters, so the timeout only guards against
+    // a stalled thread. 50 ms was short enough for a busy machine to exceed it and throw.
+    private static readonly Regex NonWord = new("[^a-z0-9]+",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
+
     public static bool IsQualityNuke(string? reason)
     {
         if (string.IsNullOrWhiteSpace(reason) || reason.Length > 1024) return false;
-        var words = Regex.Replace(reason.ToLowerInvariant(), "[^a-z0-9]+", " ",
-            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50)).Trim();
+        var words = NonWord.Replace(reason.ToLowerInvariant(), " ").Trim();
         var padded = " " + words + " ";
         if (new[] { " not ", " no ", " false ", " unnuke", " un nuke" }.Any(padded.Contains)) return false;
         return new[] { "audio out of sync", "audio sync", "out of sync", "bad ivtc", "corrupt", "crc error",
