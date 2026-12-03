@@ -15,9 +15,10 @@ internal sealed class ControlConnection(int port, string token)
     public override string ToString() => $"GlDrive loopback control API on port {Port}";
 
     public static ControlConnection Load() => Load(Environment.GetEnvironmentVariable,
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlDrive", "appsettings.json"));
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlDrive", "appsettings.json"),
+        () => WindowsCredential.Read(WindowsCredential.ControlTokenTarget));
 
-    internal static ControlConnection Load(Func<string, string?> environment, string defaultPath)
+    internal static ControlConnection Load(Func<string, string?> environment, string defaultPath, Func<string?>? storedToken = null)
     {
         string? token = environment("GLDRIVE_CONTROL_TOKEN");
         string? portText = environment("GLDRIVE_CONTROL_PORT");
@@ -38,7 +39,11 @@ internal sealed class ControlConnection(int port, string token)
                     throw new BridgeException("Enable the local control API in GlDrive settings, then retry.");
                 if (FindProperty(control, "Enabled").ValueKind != JsonValueKind.True)
                     throw new BridgeException("GlDrive's local control API is disabled. Enable it in GlDrive settings, then retry.");
-                if (string.IsNullOrWhiteSpace(token)) token = FindProperty(control, "Token").GetString();
+                var saved = FindProperty(control, "Token");
+                if (string.IsNullOrWhiteSpace(token) && saved.ValueKind == JsonValueKind.String) token = saved.GetString();
+                // Current apps keep the token in Credential Manager and leave the settings field
+                // empty. A value still in settings was written by an older app and is the newer one.
+                if (string.IsNullOrWhiteSpace(token)) token = storedToken?.Invoke();
                 var configuredPort = FindProperty(control, "Port");
                 if (configuredPort.ValueKind != JsonValueKind.Undefined) port = configuredPort.GetInt32();
             }
