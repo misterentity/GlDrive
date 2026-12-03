@@ -458,7 +458,7 @@ public sealed class AgentHardeningTests : IDisposable
         var service = new AgentAutomation(config, () => null, () => freeze, () => audit, () => applier, _root,
             () => { }, path, candidate => File.WriteAllText(path,
                 ConfigManager.PrepareSerializedSettings(JsonSerializer.Serialize(candidate, json), File.ReadAllText(path))));
-        Task<object> Act(string target) => service.ExecuteAsync("agent_audit_action",
+        Task<object?> Act(string target) => service.ExecuteAsync("agent_audit_action",
             JsonSerializer.SerializeToElement(new { action = "apply", runId = "nightly", target }), default);
 
         await Assert.ThrowsAsync<ArgumentException>(() => Act(first));

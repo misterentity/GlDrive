@@ -27,6 +27,8 @@ public sealed record PersistedRace(
     public string? PredictionBasis { get; init; }
     public DateTime? NextProbeAtUtc { get; init; }
     public string? WaitReason { get; init; }
+    public string[] CompleteSitesBeforeReconnect { get; init; } = [];
+    internal static readonly TimeSpan ReconnectInventoryLifetime = TimeSpan.FromMinutes(30);
     public int WaitAttempts { get; init; }
     public bool KeepUntilAvailable { get; init; }
     // Separate from Resumes, which continues to bound restart/crash recovery.
@@ -56,6 +58,7 @@ public sealed record PersistedRace(
         WasActive = false,
         NextProbeAtUtc = nowUtc.AddSeconds(Math.Min(300, 30 * Math.Pow(2, madeProgress ? 0 : Math.Min(WaitAttempts, 4)))),
         WaitReason = reason,
+        CompleteSitesBeforeReconnect = [],
         WaitAttempts = madeProgress ? 1 : Math.Min(WaitAttempts + 1, 5),
         KeepUntilAvailable = KeepUntilAvailable || incomplete
     };

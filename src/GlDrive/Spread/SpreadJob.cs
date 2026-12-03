@@ -70,6 +70,7 @@ public partial class SpreadJob : IDisposable
     private readonly Dictionary<string, DateTime> _poolRetryAt = new(StringComparer.Ordinal);
     private readonly HashSet<string> _trustParkingLogged = new(StringComparer.Ordinal);
     public string? WaitReason { get; private set; }
+    internal string[] CompleteSitesBeforeReconnect { get; private set; } = [];
     internal bool WaitingForIncompleteRelease { get; private set; }
     private Task? _sfvParseTask;
 
@@ -1262,6 +1263,12 @@ public partial class SpreadJob : IDisposable
                         lock (_ownershipLock)
                         {
                             token.ThrowIfCancellationRequested();
+                            if (poolsUnavailable && !waitingForRelease && !waitingForAnnounce && _sourceScanSucceeded)
+                            {
+                                var total = ExpectedTotalNoLock();
+                                CompleteSitesBeforeReconnect = sitePaths.Keys.Where(id => total > 0 &&
+                                    _serverFileCount.GetValueOrDefault(id) >= total && HasExpectedFilesNoLock(id)).ToArray();
+                            }
                             WaitingForIncompleteRelease = waitingForRelease;
                             WaitReason = poolsUnavailable ? "Waiting for server reconnection"
                                 : waitingForRelease ? "Waiting for remaining release files" : "Waiting for announced source verification";

@@ -132,7 +132,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
     /// <summary>A detached snapshot of requests waiting for a race slot.</summary>
     public IReadOnlyList<PersistedRace> QueuedRaces
     {
-        get { lock (_lock) return _raceQueue.Select(r => r with { ServerIds = r.ServerIds.ToList(), SourceHints = r.SourceHints.ToList(), Partial = r.Partial?.Copy() }).ToArray(); }
+        get { lock (_lock) return _raceQueue.Select(r => r with { ServerIds = r.ServerIds.ToList(), SourceHints = r.SourceHints.ToList(), CompleteSitesBeforeReconnect = [.. r.CompleteSitesBeforeReconnect ?? []], Partial = r.Partial?.Copy() }).ToArray(); }
     }
 
     /// <summary>Cancel a waiting request without interrupting already active transfers.</summary>
@@ -609,8 +609,16 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
         .Where(p => !p.Request.IsExpired(now) && p.Request.IsDue(now) && !IsRaceNuked(p.Request)
             && !_controlRequestsInFlight.Contains(p.Request.RequestId)
             && (p.Request.CleanupOnly || p.Request.ServerIds.Count(id => CanUsePoolNoLock(id, now)) >= 2
-                && !KnownSourcesAdmissionHeldNoLock(p.Request, now)))
+                && !KnownSourcesAdmissionHeldNoLock(p.Request, now)
+                && CanRetryReconnectNoLock(p.Request, now)))
         .Select(p => (PredictRaceNoLock(p.Request), p.Index)), now, _config.Spread.SizeAwareRaceQueue, _config.Spread.RaceQueueMaxAgeMinutes);
+
+    // Two connected owners cannot deliver to each other. Give another request the slot
+    // until a potential receiver connects, or the previous inventory needs refreshing.
+    private bool CanRetryReconnectNoLock(PersistedRace request, DateTime now) =>
+        request.CompleteSitesBeforeReconnect is not { Length: > 0 } complete ||
+        request.NextProbeAtUtc is not { } probe || now - probe >= PersistedRace.ReconnectInventoryLifetime ||
+        request.ServerIds.Any(id => !complete.Contains(id) && CanUsePoolNoLock(id, now));
 
     private int? QueuePositionNoLock(PersistedRace request, DateTime now)
     {
@@ -1195,6 +1203,9 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
                 r.ServerIds.Any(id => _spreadPools.TryGetValue(id, out var pool) && pool.IsTrustParked) ? now.AddSeconds(30) : (DateTime?)null,
                 r.CleanupOnly ? null : r.ServerIds.Where(id => IsPoolAdmissionHeldNoLock(id, now))
                     .Select(id => (DateTime?)_poolAdmissionHolds[id].RetryAtUtc).Min(),
+                !r.CleanupOnly && r.CompleteSitesBeforeReconnect is { Length: > 0 } && r.NextProbeAtUtc is { } probe
+                    && probe <= now && now - probe < PersistedRace.ReconnectInventoryLifetime
+                    ? probe + PersistedRace.ReconnectInventoryLifetime : (DateTime?)null,
                 r.CleanupOnly && r.NextProbeAtUtc <= now ? now.AddSeconds(30) : r.NextProbeAtUtc,
                 r.CleanupOnly ? null : RaceLifetimePolicy.Deadline(r.Partial, _config.Spread.PartialRaceDeadlineHours) is { } deadline
                     ? deadline <= now ? now.AddSeconds(30) : deadline : (DateTime?)null

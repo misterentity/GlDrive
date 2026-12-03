@@ -291,6 +291,29 @@ public sealed class SpreadManagerAdmissionHoldTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Reconnect_wait_requires_a_receiver_even_when_two_complete_sites_are_online()
+    {
+        var (manager, _, _) = Fixture();
+        using (manager)
+        {
+            var request = Request() with { ServerIds = ["src", "dst", "offline"],
+                NextProbeAtUtc = _now, CompleteSitesBeforeReconnect = ["src", "dst"] };
+            var store = new RaceQueueStore(Path.Combine(_root, "reconnect.json"));
+            Assert.True(store.Save(() => [request]));
+            var queue = Field<List<PersistedRace>>(manager, "_raceQueue");
+            queue.Add(Assert.Single(store.Load()));
+            queue.Add(Request("Fresh.Release-GRP"));
+            Assert.Equal([1], Eligible(manager));
+            Pools(manager).Add("offline", new FtpConnectionPool(null!, 3));
+            Assert.Contains(0, Eligible(manager));
+            await Pools(manager)["offline"].DisposeAsync();
+            Pools(manager).Remove("offline");
+            _now += PersistedRace.ReconnectInventoryLifetime;
+            Assert.Contains(0, Eligible(manager));
+        }
+    }
+
     private static Action<FtpLoginObservation>? LoginListeners() => (Action<FtpLoginObservation>?)typeof(GuardedFtpLogin)
         .GetField("LoginObserved", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null);
     private static void PublishLogin(FtpLoginObservation observation) => LoginListeners()?.Invoke(observation);
