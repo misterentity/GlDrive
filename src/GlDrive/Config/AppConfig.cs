@@ -92,6 +92,12 @@ public class ServerConfig
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
+    /// <summary>
+    /// False = IRC only: the site makes no FTP logins (no mount, races, downloads or
+    /// indexing) while its IRC connection and announces keep running.
+    /// </summary>
+    public bool FtpEnabled { get; set; } = true;
+    public bool IsFtpActive() => Enabled && FtpEnabled;
     public ConnectionConfig Connection { get; set; } = new();
     public MountConfig Mount { get; set; } = new();
     public TlsConfig Tls { get; set; } = new();

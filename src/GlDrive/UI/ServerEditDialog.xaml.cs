@@ -103,6 +103,7 @@ public partial class ServerEditDialog : Window
             DriveLetterBox.SelectedItem = existing.Mount.DriveLetter;
             VolumeLabelBox.Text = existing.Mount.VolumeLabel;
             MountDriveBox.IsChecked = existing.Mount.MountDrive;
+            IrcOnlyBox.IsChecked = !existing.FtpEnabled;
             AutoMountBox.IsChecked = existing.Mount.AutoMountOnStart;
             PreferTls12Box.IsChecked = existing.Tls.PreferTls12;
 
@@ -389,6 +390,7 @@ public partial class ServerEditDialog : Window
         _serverConfig.Mount.DriveLetter = DriveLetterBox.SelectedItem?.ToString() ?? "G";
         _serverConfig.Mount.VolumeLabel = VolumeLabelBox.Text;
         _serverConfig.Mount.MountDrive = MountDriveBox.IsChecked == true;
+        _serverConfig.FtpEnabled = IrcOnlyBox.IsChecked != true;
         _serverConfig.Mount.AutoMountOnStart = AutoMountBox.IsChecked == true;
         _serverConfig.Tls.PreferTls12 = PreferTls12Box.IsChecked == true;
         _serverConfig.SpeedLimitKbps = int.TryParse(SpeedLimitBox.Text, out var sl) ? Math.Clamp(sl, 0, 100000) : 0;

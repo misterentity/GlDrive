@@ -130,7 +130,7 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
     // Overview tab data. RefreshOverview() rebuilds these.
     public ObservableCollection<OverviewServerVm> MountedServerStatus { get; } = new();
     public int MountedServerCount => MountedServerStatus.Count(s => s.IsMounted || s.StatusLine == "CONNECTED");
-    public int ConfiguredServerCount => _config.Servers.Count;
+    public int ConfiguredServerCount => _config.Servers.Count(s => s.IsFtpActive());
     public string OperationsLogPreview { get; private set; } = "No recent activity. Connect a server to get started.";
 
     // Mounts tab: TOFU trusted-cert list. RefreshMounts() rebuilds.
@@ -237,6 +237,8 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
                 status = string.IsNullOrEmpty(driveLetter) ? "MOUNTED" : $"MOUNTED  {driveLetter}:";
             else if (isConnected)
                 status = "CONNECTED";
+            else if (server.Enabled && !server.FtpEnabled)
+                status = "IRC ONLY";
             else if (server.Enabled)
                 status = "OFFLINE";
             else
@@ -256,7 +258,7 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
                 CapacityUsedDisplay = usedDisplay,
                 CapacityTotalDisplay = totalDisplay,
                 IsPrimary = false,
-                SiteTag = isMounted ? "MOUNTED" : (isConnected ? "CONNECTED" : (server.Enabled ? "OFFLINE" : "DISABLED"))
+                SiteTag = isMounted ? "MOUNTED" : (isConnected ? "CONNECTED" : (!server.Enabled ? "DISABLED" : server.FtpEnabled ? "OFFLINE" : "IRC ONLY"))
             });
         }
 

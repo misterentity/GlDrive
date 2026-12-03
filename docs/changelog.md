@@ -12,6 +12,15 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.45 — IRC-only servers (2026-12-03)
+
+- New per-server switch "IRC only (no FTP logins)" (`servers[].ftpEnabled: false`). The site
+  makes no FTP connections — no mount, races, downloads, indexing or retries — while its IRC
+  connection and announces keep running. Switching it on disconnects FTP without dropping IRC.
+- IRC-only and disabled servers no longer count against the "connected servers" total or lamp.
+- SITE INVITE needs an FTP login, so an IRC-only site cannot re-invite itself to
+  invite-only channels.
+
 ## v3.20.44 — Light theme refresh (2026-12-03)
 
 - Light is now the default theme for new installs, and an unrecognised theme name falls back

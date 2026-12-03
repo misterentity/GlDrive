@@ -235,7 +235,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
         // Restored races can become due before MountServer has even created a factory.
         // A known source scheduled for automatic mounting is still pending in that gap.
         _startupPoolsPending.UnionWith(config.Servers
-            .Where(server => server.Enabled && server.Mount.AutoMountOnStart).Select(server => server.Id));
+            .Where(server => server.IsFtpActive() && server.Mount.AutoMountOnStart).Select(server => server.Id));
         _history = new RaceHistoryStore(Path.Combine(stateDirectory, "race-history.json"));
         _blacklist = new SectionBlacklistStore(Path.Combine(stateDirectory, "section-blacklist.json"));
         _metadataFilter = new MetadataFilterService(config, SitebotFacts);
@@ -1047,7 +1047,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
 
     private bool IsSourcePoolPendingNoLock(string id) => !_spreadPools.ContainsKey(id)
         && (_factories.ContainsKey(id) || _startupPoolsPending.Contains(id)
-            && _config.Servers.Any(server => server.Id == id && server.Enabled && server.Mount.AutoMountOnStart));
+            && _config.Servers.Any(server => server.Id == id && server.IsFtpActive() && server.Mount.AutoMountOnStart));
 
     private bool CanUsePoolNoLock(string id, DateTime now) =>
         _spreadPools.TryGetValue(id, out var pool) && !pool.IsDisposed && !pool.IsTrustParked
@@ -1274,7 +1274,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
             int livePools;
             lock (_lock) livePools = _spreadPools.Count;
             var unavailable = _config.Servers
-                .Where(s => s.Enabled && s.SpreadSite.Sections.Count > 0 && !connectedIds.Contains(s.Id))
+                .Where(s => s.IsFtpActive() && s.SpreadSite.Sections.Count > 0 && !connectedIds.Contains(s.Id))
                 .Select(s => s.Name)
                 .ToArray();
             var unavailableText = unavailable.Length > 0 ? string.Join(", ", unavailable) : "none";

@@ -44,6 +44,7 @@ public class IndicatorLampTests
     [InlineData("PEER", LampState.Ok)]
     [InlineData("OFFLINE", LampState.Bad)]
     [InlineData("DISABLED", LampState.Off)]
+    [InlineData("IRC ONLY", LampState.Off)]
     public void Server_row_lamp_follows_the_site_tag(string tag, LampState expected) =>
         Assert.Equal(expected, LampStates.FromSiteTag(tag));
 
@@ -79,6 +80,17 @@ public class IndicatorLampTests
         Assert.Equal(true, new LiveStatusConverter().Convert("Downloading", typeof(bool), null, culture));
         Assert.Equal(false, new LiveStatusConverter().Convert("Completed", typeof(bool), null, culture));
     }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]   // IRC only
+    [InlineData(false, true, false)]
+    public void Ftp_is_active_only_for_enabled_servers_with_ftp_on(bool enabled, bool ftp, bool expected) =>
+        Assert.Equal(expected, new GlDrive.Config.ServerConfig { Enabled = enabled, FtpEnabled = ftp }.IsFtpActive());
+
+    [Fact]
+    public void Servers_keep_ftp_on_unless_told_otherwise() =>
+        Assert.True(new GlDrive.Config.ServerConfig().FtpEnabled);
 
     [Fact]
     public void New_installs_start_in_the_light_theme() =>

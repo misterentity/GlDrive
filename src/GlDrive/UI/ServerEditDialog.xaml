@@ -107,6 +107,8 @@
                 <TextBox x:Name="VolumeLabelBox" Text="glFTPd" Margin="0,0,0,8"/>
 
                 <CheckBox x:Name="MountDriveBox" Content="Mount as drive letter" IsChecked="False" Margin="0,8,0,4"/>
+                <CheckBox x:Name="IrcOnlyBox" Content="IRC only (no FTP logins)" Margin="0,0,0,4"
+                          ToolTip="Stops every FTP connection to this site: no mount, races, downloads or indexing. Its IRC connection and announces keep running."/>
                 <CheckBox x:Name="AutoMountBox" Content="Auto-connect on start" IsChecked="True" Margin="0,0,0,8"/>
                 <CheckBox x:Name="PreferTls12Box" Content="Prefer TLS 1.2 (recommended for glftpd)" IsChecked="True" Margin="0,0,0,8"/>
 

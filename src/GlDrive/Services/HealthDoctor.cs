@@ -83,7 +83,7 @@ internal static class HealthDoctor
             }
         }
 
-        foreach (var group in context.Config.Servers.Take(MaxServers).Where(s => s.Enabled && s.Mount.MountDrive)
+        foreach (var group in context.Config.Servers.Take(MaxServers).Where(s => s.IsFtpActive() && s.Mount.MountDrive)
             .GroupBy(s => (s.Mount.DriveLetter ?? "").TrimEnd(':').ToUpperInvariant()).Where(g => g.Key.Length == 1 && g.Count() > 1))
             Add("mount-drive-conflict", "", group.Key, "Warning", "Duplicate mount drive letter",
                 $"Drive {group.Key}: is assigned to {group.Count()} enabled drive mounts.",

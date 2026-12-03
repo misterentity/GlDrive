@@ -105,6 +105,12 @@ public partial class ServerManager : IDisposable
             Log.Warning("Server {ServerId} not found in config", serverId);
             return;
         }
+        if (!serverConfig.FtpEnabled)
+        {
+            _pendingRemounts.TryRemove(serverId, out _);
+            Log.Information("FTP is switched off for {ServerName} (IRC only) — not connecting", serverConfig.Name);
+            return;
+        }
 
         var retryHeldAccount = manualRetry && IsAuthenticationHeld(serverId);
         if (manualRetry) RetryAuthentication(serverId);
@@ -216,10 +222,10 @@ public partial class ServerManager : IDisposable
         }
     }
 
-    public async Task UnmountServerAsync(string serverId)
+    public async Task UnmountServerAsync(string serverId, bool keepIrc = false)
     {
         _wantedCoordinator.RemoveServer(serverId);
-        await StopIrcService(serverId);
+        if (!keepIrc) await StopIrcService(serverId);
 
         if (_spreadManager != null)
             await _spreadManager.DisposePool(serverId);
@@ -255,7 +261,7 @@ public partial class ServerManager : IDisposable
     public async Task MountAll(CancellationToken ct = default, bool manualRetry = false)
     {
         // Mount all servers in parallel — don't let one slow server block the others
-        var servers = _config.Servers.Where(s => s.Enabled && s.Mount.AutoMountOnStart).ToList();
+        var servers = _config.Servers.Where(s => s.IsFtpActive() && s.Mount.AutoMountOnStart).ToList();
         var tasks = servers.Select(async server =>
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -370,7 +376,7 @@ public partial class ServerManager : IDisposable
                     if (!MountRetryPolicy.ShouldRetry(
                             alreadyMounted: _servers.ContainsKey(serverId),
                             existsInConfig: cfg != null,
-                            enabled: cfg?.Enabled ?? false,
+                            enabled: cfg?.IsFtpActive() ?? false,
                             autoMountOnStart: cfg?.Mount.AutoMountOnStart ?? false))
                     {
                         _pendingRemounts.TryRemove(serverId, out _);
@@ -489,8 +495,17 @@ public partial class ServerManager : IDisposable
             }
         }
 
+        // IRC-only servers: drop the FTP side and leave IRC connected.
+        foreach (var server in _config.Servers.Where(s => s.Enabled && !s.FtpEnabled))
+        {
+            _pendingRemounts.TryRemove(server.Id, out _);
+            if (!_servers.ContainsKey(server.Id)) continue;
+            Log.Information("FTP switched off for {ServerName}, disconnecting FTP and keeping IRC", server.Name);
+            await UnmountServerAsync(server.Id, keepIrc: true);
+        }
+
         // Mount enabled servers without a service, including existing sites awaiting retry.
-        foreach (var server in _config.Servers.Where(s => s.Enabled))
+        foreach (var server in _config.Servers.Where(s => s.IsFtpActive()))
         {
             if (_disposed) return;
             if (!_servers.ContainsKey(server.Id))

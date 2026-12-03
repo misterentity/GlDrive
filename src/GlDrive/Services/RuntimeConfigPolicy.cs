@@ -14,7 +14,7 @@ internal static class RuntimeConfigPolicy
     internal static readonly IReadOnlyDictionary<Type, IReadOnlyDictionary<string, RuntimeConfigEffect>> Properties =
         new Dictionary<Type, IReadOnlyDictionary<string, RuntimeConfigEffect>>
         {
-            [typeof(ServerConfig)] = Map("Id Name Enabled SpeedLimitKbps SiteStatsCommand", remount: "Connection Mount Tls Pool", irc: "Irc", notifications: "Notifications", search: "Search", live: "Cache SpreadSite"),
+            [typeof(ServerConfig)] = Map("Id Name Enabled FtpEnabled SpeedLimitKbps SiteStatsCommand", remount: "Connection Mount Tls Pool", irc: "Irc", notifications: "Notifications", search: "Search", live: "Cache SpreadSite"),
             [typeof(ConnectionConfig)] = Map(remount: "Host Port Username RootPath PassivePorts Proxy"),
             [typeof(ProxyConfig)] = Map(remount: "Enabled Host Port Username"),
             [typeof(MountConfig)] = Map("AutoMountOnStart", remount: "DriveLetter VolumeLabel MountDrive"),

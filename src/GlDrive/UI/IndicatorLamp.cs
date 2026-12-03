@@ -146,7 +146,7 @@ public static partial class LampStates
     public static LampState FromSiteTag(string? tag) => tag switch
     {
         "OFFLINE" => LampState.Bad,
-        "DISABLED" or null or "" => LampState.Off,
+        "DISABLED" or "IRC ONLY" or null or "" => LampState.Off,
         _ => LampState.Ok,
     };
 
