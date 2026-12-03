@@ -782,12 +782,9 @@ public class IrcService : IDisposable
         if (_serverConfig.Irc.FishEnabled && FishCipher.IsEncrypted(text))
         {
             var prefix = text.StartsWith("+OK *") ? "CBC" : "ECB";
-            // The +OK / +OK * prefix is plaintext FiSH protocol signaling — reliable
-            // regardless of whether decryption succeeds. Sync stored mode to match the
-            // peer so our outgoing encrypts use the cipher mode they can decrypt.
-            // Previously this only ran on successful decrypts, leaving us stuck in CBC
-            // when a peer's ECB-only client (mIRC fish_inj.dll etc.) sent us ECB messages
-            // we couldn't decrypt.
+            var peerMode = prefix == "CBC" ? FishMode.CBC : FishMode.ECB;
+            // The +OK / +OK * prefix is cleartext anyone can send, so it never changes the
+            // stored mode by itself — see AdoptPeerMode, which runs only after a decrypt.
             // The whole GetKey→decrypt→promote compound runs under _decryptPromoteLock so a
             // concurrent message for the same target can't promote the wrong alphabet variant.
             // Decrypt is synchronous; no await is taken inside this lock.
@@ -796,15 +793,6 @@ public class IrcService : IDisposable
                 var keyEntry = _fishKeyStore.GetKey(effectiveTarget);
                 if (keyEntry != null)
                 {
-                    var peerMode = prefix == "CBC" ? FishMode.CBC : FishMode.ECB;
-                    if (keyEntry.Mode != peerMode)
-                    {
-                        _fishKeyStore.SetKeyWithAlt(effectiveTarget, keyEntry.Key, keyEntry.AltKey, peerMode);
-                        Log.Information("FiSH mode updated for {Target}: {OldMode} → {NewMode} (from incoming prefix)",
-                            effectiveTarget, keyEntry.Mode, peerMode);
-                        keyEntry = _fishKeyStore.GetKey(effectiveTarget)!;
-                    }
-
                     var keys = new[] { keyEntry.Key, keyEntry.AltKey };
                     // Key decisions (selection, promotion, streak, auto-rekey) use the reliable
                     // UTF-8 signal ONLY. The legacy charset is applied separately, display-only.
@@ -830,6 +818,7 @@ public class IrcService : IDisposable
                         text = decrypted;
                         wasEncrypted = true;
                         ResetDecryptFailStreak(effectiveTarget);
+                        if (bestQ >= ModeSwitchQuality) AdoptPeerMode(effectiveTarget, peerMode);
                     }
                     else if (TryDecryptWithAlternateKdf(effectiveTarget, text, keyEntry) is { } alt)
                     {
@@ -840,6 +829,7 @@ public class IrcService : IDisposable
                         text = alt.Text;
                         wasEncrypted = true;
                         ResetDecryptFailStreak(effectiveTarget);
+                        AdoptPeerMode(effectiveTarget, peerMode);
                     }
                     else if (TryLegacyDisplay(text, keys) is { } legacyText)
                     {
@@ -887,6 +877,28 @@ public class IrcService : IDisposable
         AddMessage(effectiveTarget, new IrcMessageItem { Nick = nick, UserHost = msg.UserHost, Text = StripFormatting(text), WasEncrypted = wasEncrypted });
     }
 
+    // A short block on a wrong key can clear the 0.5 display floor; a mode switch needs real text.
+    private const double ModeSwitchQuality = 0.85;
+
+    /// <summary>
+    /// Follow the peer's cipher mode for our outgoing messages, but only for a DH1080-negotiated
+    /// query key and only once a message in that mode has actually decrypted. A manual key or a
+    /// channel key keeps the mode it was given: its other holders agreed on it out of band, and
+    /// one "+OK x" from anyone would otherwise switch our outgoing encryption to ECB for good.
+    /// Call under <see cref="_decryptPromoteLock"/>.
+    /// </summary>
+    private void AdoptPeerMode(string target, FishMode peerMode)
+    {
+        var entry = _fishKeyStore.GetKey(target);
+        if (entry == null || !ShouldAdoptPeerMode(entry, IsChannel(target), peerMode)) return;
+        _fishKeyStore.SetKeyWithAlt(target, entry.Key, entry.AltKey, peerMode);
+        Log.Information("FiSH mode updated for {Target}: {OldMode} → {NewMode} (peer's message decrypted in that mode)",
+            target, entry.Mode, peerMode);
+    }
+
+    internal static bool ShouldAdoptPeerMode(FishKeyEntry entry, bool isChannel, FishMode peerMode) =>
+        !isChannel && !entry.Manual && entry.Mode != peerMode;
+
     /// <summary>
     /// Transparently re-runs a DH1080 exchange for a target whose stored key stopped decrypting.
     /// Fire-and-forget. The caller (<see cref="ShouldAutoReKeyOnFailure"/>) is what bounds this —
@@ -926,6 +938,7 @@ public class IrcService : IDisposable
         if (_serverConfig.Irc.FishEnabled && FishCipher.IsEncrypted(text))
         {
             var prefix = text.StartsWith("+OK *") ? "CBC" : "ECB";
+            var peerMode = prefix == "CBC" ? FishMode.CBC : FishMode.ECB;
             // Same atomic GetKey→decrypt→promote compound as HandlePrivmsg — guarded so a
             // concurrent message can't race the variant promotion. Decrypt is synchronous;
             // no await is taken inside this lock.
@@ -934,16 +947,6 @@ public class IrcService : IDisposable
                 var keyEntry = _fishKeyStore.GetKey(effectiveTarget);
                 if (keyEntry != null)
                 {
-                    // Sync stored mode from incoming prefix even on decrypt failure — see HandlePrivmsg.
-                    var peerMode = prefix == "CBC" ? FishMode.CBC : FishMode.ECB;
-                    if (keyEntry.Mode != peerMode)
-                    {
-                        _fishKeyStore.SetKeyWithAlt(effectiveTarget, keyEntry.Key, keyEntry.AltKey, peerMode);
-                        Log.Information("FiSH mode updated for {Target}: {OldMode} → {NewMode} (from incoming notice prefix)",
-                            effectiveTarget, keyEntry.Mode, peerMode);
-                        keyEntry = _fishKeyStore.GetKey(effectiveTarget)!;
-                    }
-
                     var keys = new[] { keyEntry.Key, keyEntry.AltKey };
                     // Key decisions (selection, promotion, streak, auto-rekey) use the reliable
                     // UTF-8 signal ONLY. The legacy charset is applied separately, display-only.
@@ -960,6 +963,7 @@ public class IrcService : IDisposable
                         text = decrypted;
                         wasEncrypted = true;
                         ResetDecryptFailStreak(effectiveTarget);
+                        if (bestQ >= ModeSwitchQuality) AdoptPeerMode(effectiveTarget, peerMode);
                     }
                     else if (TryDecryptWithAlternateKdf(effectiveTarget, text, keyEntry) is { } alt)
                     {
@@ -968,6 +972,7 @@ public class IrcService : IDisposable
                         text = alt.Text;
                         wasEncrypted = true;
                         ResetDecryptFailStreak(effectiveTarget);
+                        AdoptPeerMode(effectiveTarget, peerMode);
                     }
                     else if (TryLegacyDisplay(text, keys) is { } legacyText)
                     {
