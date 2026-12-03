@@ -45,8 +45,10 @@ public partial class McpSettingsPanel : UserControl
         if (DataContext is not McpSettingsViewModel vm) return;
         try
         {
-            Clipboard.SetDataObject(vm.ClientSnippet, true);
-            vm.Feedback = vm.SelectedClient == "Claude Desktop" ? "JSON copied." : "Command copied. Run it in PowerShell.";
+            Clipboard.SetDataObject(vm.SnippetForCopy(), true);
+            vm.Feedback = (vm.SelectedClient == "Claude Desktop" ? "JSON copied." : "Command copied. Run it in PowerShell.") +
+                (vm.CopiedScoped ? " It carries a new scoped token without credential access; revoke it under Automation security."
+                    : " No scoped token could be issued, so this setup uses the owner token.");
         }
         catch (Exception) { vm.Feedback = "Clipboard unavailable. Select the text above and press Ctrl+C."; }
     }

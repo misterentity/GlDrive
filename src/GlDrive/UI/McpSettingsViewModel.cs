@@ -21,8 +21,14 @@ public sealed class McpSettingsViewModel : INotifyPropertyChanged
     private string _feedback = "";
     private McpConnectionState _connectionState;
 
-    public McpSettingsViewModel(AppConfig config, bool readLocalState = true)
+    private readonly Func<AutomationClientConfig, string> _issueClient;
+    private string? _scopedToken;
+
+    public McpSettingsViewModel(AppConfig config, bool readLocalState = true) : this(config, readLocalState, null) { }
+
+    internal McpSettingsViewModel(AppConfig config, bool readLocalState, Func<AutomationClientConfig, string>? issueClient)
     {
+        _issueClient = issueClient ?? new Services.Automation.AutomationClientManagement(config).Issue;
         _config = config;
         _readLocalState = readLocalState;
         _enabled = config.ControlApi.Enabled;
@@ -107,12 +113,40 @@ public sealed class McpSettingsViewModel : INotifyPropertyChanged
         "Claude Desktop" => Setup.ClaudeDesktopJson,
         _ => Setup.ClaudeCodeCommand
     };
+    /// <summary>True when the last copied snippet carried a scoped token rather than relying on the owner token.</summary>
+    public bool CopiedScoped { get; private set; }
+
+    /// <summary>
+    /// The snippet to put on the clipboard. A new registration gets its own client token without
+    /// secret access, issued once per open panel. If that cannot be saved the plain snippet is
+    /// returned, which registers a bridge on the owner token exactly as before.
+    /// </summary>
+    public string SnippetForCopy()
+    {
+        CopiedScoped = false;
+        if (!_readLocalState || ConfigManager.ReadOnly || AdapterMissing) return ClientSnippet;
+        try { _scopedToken ??= _issueClient(McpSetupService.NewBridgeClient(DateTimeOffset.Now)); }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning("A scoped MCP client token could not be issued ({ErrorType}); copying the owner-token setup", ex.GetType().Name);
+            return ClientSnippet;
+        }
+        var scoped = McpSetupService.GetSetup(scopedToken: _scopedToken);
+        CopiedScoped = true;
+        return SelectedClient switch
+        {
+            "Codex" => scoped.CodexCommand,
+            "Claude Desktop" => scoped.ClaudeDesktopJson,
+            _ => scoped.ClaudeCodeCommand
+        };
+    }
+
     public string CopyLabel => SelectedClient == "Claude Desktop" ? "Copy JSON" : "Copy command";
     public string ClientInstructions => SelectedClient switch
     {
-        "Claude Desktop" => "Merge this fmountr entry into %APPDATA%\\Claude\\claude_desktop_config.json, keeping your other servers. Fully restart Claude Desktop afterward.",
-        "Codex" => "Run this command once in PowerShell, then restart or reconnect Codex. Use /mcp to check the server. If fmountr already exists, check its path with codex mcp get fmountr.",
-        _ => "Run this command once in PowerShell, then use /mcp in Claude Code to reconnect. If fmountr already exists, check its path with claude mcp get fmountr."
+        "Claude Desktop" => "Merge this fmountr entry into %APPDATA%\\Claude\\claude_desktop_config.json, keeping your other servers. Fully restart Claude Desktop afterward. Copy adds a scoped access token that cannot read stored credentials.",
+        "Codex" => "Run this command once in PowerShell, then restart or reconnect Codex. Use /mcp to check the server. If fmountr already exists, check its path with codex mcp get fmountr. Copy adds a scoped access token that cannot read stored credentials.",
+        _ => "Run this command once in PowerShell, then use /mcp in Claude Code to reconnect. If fmountr already exists, check its path with claude mcp get fmountr. Copy adds a scoped access token that cannot read stored credentials."
     };
 
     public bool TryGetPort(out int port, out string error)
