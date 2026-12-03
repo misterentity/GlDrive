@@ -97,13 +97,14 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
         if (isUnrar)
         {
             // UnRAR syntax:
-            //   UnRAR x -y -o+ -inul [-p-] [-p<password>] <archive> <destDir>\
+            //   UnRAR x -y -o+ -inul -ol- [-p-] [-p<password>] <archive> <destDir>\
             psi.ArgumentList.Add("x");                     // extract with full paths
             psi.ArgumentList.Add("-y");                    // yes to all prompts
             if (overwriteMode == 0) psi.ArgumentList.Add("-o+");      // overwrite
             else if (overwriteMode == 1) psi.ArgumentList.Add("-o-"); // skip existing
             else psi.ArgumentList.Add("-or");                         // rename auto
             psi.ArgumentList.Add("-inul");                 // disable ALL output
+            psi.ArgumentList.Add("-ol-");                  // skip symbolic links (7.0+; ignored by older builds)
             if (string.IsNullOrEmpty(password))
                 psi.ArgumentList.Add("-p-");               // prevent password prompt
             else
@@ -217,7 +218,7 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
         var safeOutput = Path.GetFullPath(outputDir);
         if (!safeOutput.EndsWith(Path.DirectorySeparatorChar)) safeOutput += Path.DirectorySeparatorChar;
 
-        foreach (var stagedFile in Directory.EnumerateFiles(stagingDir, "*", SearchOption.AllDirectories))
+        foreach (var stagedFile in EnumerateStagedFiles(new DirectoryInfo(stagingDir)))
         {
             ct.ThrowIfCancellationRequested();
             var relative = Path.GetRelativePath(stagingDir, stagedFile);
@@ -243,6 +244,30 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
             if (parent != null) Directory.CreateDirectory(parent);
             MarkOfTheWeb.TryApply(stagedFile);
             File.Move(stagedFile, destination, overwrite: overwriteMode == 0);
+        }
+    }
+
+    // A symlink or junction planted by the archive would be moved out as a live link, or walked
+    // into and its target's files moved. OneDrive and dedup placeholders are reparse points
+    // too, but have no link target and are ordinary output.
+    private static IEnumerable<string> EnumerateStagedFiles(DirectoryInfo directory)
+    {
+        foreach (var entry in directory.EnumerateFileSystemInfos())
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && entry.LinkTarget != null)
+            {
+                Log.Warning("Skipping linked archive entry: {Key}", entry.Name);
+                continue;
+            }
+
+            if (entry is DirectoryInfo subdirectory)
+            {
+                foreach (var file in EnumerateStagedFiles(subdirectory)) yield return file;
+            }
+            else
+            {
+                yield return entry.FullName;
+            }
         }
     }
 
