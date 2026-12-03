@@ -233,7 +233,7 @@ public sealed class FishKeyStewardshipTests : IDisposable
     }
 
     [Fact]
-    public void ActualLegacyJsonLoadsWithoutRewritingOrRefreshingAge()
+    public void LegacyPlaintextIsReprotectedOnLoadWithoutRefreshingAge()
     {
         var legacy = JsonSerializer.Serialize(new Dictionary<string, FishKeyEntry> { ["#channel"] = Entry() },
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
@@ -241,7 +241,26 @@ public sealed class FishKeyStewardshipTests : IDisposable
         var store = Open();
         Assert.True(store.PersistenceHealthy);
         AssertEntry(Entry(), store.GetKey("#channel"));
+        var saved = File.ReadAllBytes(KeyPath);
+        Assert.True(saved.AsSpan().StartsWith(Prefix));
+        Assert.DoesNotContain("synthetic-key", Encoding.UTF8.GetString(saved.AsSpan(0, Prefix.Length)));
+        Assert.Single(Directory.GetFiles(_root));
+        Assert.True(store.HoldsPersisted("#channel", "synthetic-key"));
+        AssertEntry(Entry(), Open().GetKey("#channel"));
+        Assert.Equal(saved, File.ReadAllBytes(KeyPath));
+    }
+
+    [Fact]
+    public void LegacyPlaintextStaysReadableWhenProtectionFails()
+    {
+        var legacy = JsonSerializer.Serialize(new Dictionary<string, FishKeyEntry> { ["#channel"] = Entry() },
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        File.WriteAllText(KeyPath, legacy, new UTF8Encoding(false));
+        var store = new FishKeyStore(KeyPath, _ => throw new CryptographicException("Synthetic protect failure"), Unprotect);
+        AssertEntry(Entry(), store.GetKey("#channel"));
         Assert.Equal(legacy, File.ReadAllText(KeyPath));
+        Assert.Single(Directory.GetFiles(_root));
+        Assert.False(store.HoldsPersisted("#channel", "synthetic-key"));
     }
 
     [Fact]

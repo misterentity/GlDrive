@@ -72,8 +72,8 @@ internal sealed class McpBridge(ControlApiClient api)
                 if (uri == HelpUri)
                 {
                     mime = "text/plain";
-                    content = "Start GlDrive and enable its local control API. This MCP bridge reads ControlApi.Port and Token from " +
-                        "%APPDATA%/GlDrive/appsettings.json for every request. Optional overrides: GLDRIVE_CONFIG_PATH, " +
+                    content = "Start GlDrive and enable its local control API. This MCP bridge reads ControlApi.Port from " +
+                        "%APPDATA%/GlDrive/appsettings.json and the token from Windows Credential Manager for every request. Optional overrides: GLDRIVE_CONFIG_PATH, " +
                         "GLDRIVE_CONTROL_PORT, GLDRIVE_CONTROL_TOKEN. The bridge connects only to http://127.0.0.1 and never follows redirects or uses proxies. " +
                         "Call fmountr_connection_status to refresh tools after starting the app. Reconnect the MCP client if needed. " +
                         "Writes are not retried automatically. After cancellation, timeout, or disconnection, read current state before retrying a write.";

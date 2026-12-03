@@ -49,6 +49,7 @@ public class FishKeyStore
     private bool _unreadableOriginal;
     private bool _recoveryRequired;
     private int _writeWarning;
+    private static int _legacyWarning;
     private readonly Func<byte[], byte[]> _protect;
     private readonly Func<byte[], byte[]> _unprotect;
     public bool PersistenceHealthy => !_unreadableOriginal;
@@ -154,6 +155,24 @@ public class FishKeyStore
             return _keys.ToDictionary(p => p.Key, p => Clone(p.Value), StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>True when the primary file on disk, not just this instance, returns the key for the target.</summary>
+    internal bool HoldsPersisted(string target, string key)
+    {
+        lock (_keyLock)
+        {
+            if (_unreadableOriginal || !_keys.TryGetValue(target, out var live) || (live.Key != key && live.AltKey != key)) return false;
+            try
+            {
+                var held = false;
+                SecureFile.WithPathLock(_filePath, () =>
+                    held = File.Exists(_filePath) && Decode(File.ReadAllBytes(_filePath), out var legacy).TryGetValue(target, out var entry) &&
+                        !legacy && (entry.Key == key || entry.AltKey == key));
+                return held;
+            }
+            catch { return false; }
+        }
+    }
+
     private static FishKeyEntry Clone(FishKeyEntry entry) => new()
     {
         Key = entry.Key, AltKey = entry.AltKey ?? "", DhSecretHex = entry.DhSecretHex ?? "",
@@ -207,15 +226,19 @@ public class FishKeyStore
         (left.DhSecretHex ?? "") == (right.DhSecretHex ?? "") && left.Mode == right.Mode &&
         left.Manual == right.Manual && left.SetAt == right.SetAt;
 
-    private Dictionary<string, FishKeyEntry> Decode(byte[] bytes)
+    private Dictionary<string, FishKeyEntry> Decode(byte[] bytes) => Decode(bytes, out _);
+
+    private Dictionary<string, FishKeyEntry> Decode(byte[] bytes, out bool legacyPlaintext)
     {
         byte[] plain;
+        legacyPlaintext = false;
         try { plain = _unprotect(bytes); }
         catch (CryptographicException)
         {
             // Only an actual JSON object is a legacy store; encrypted corruption isn't JSON.
             if (!Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF', ' ', '\r', '\n', '\t').StartsWith('{')) throw;
             plain = bytes.ToArray();
+            legacyPlaintext = true;
         }
         try
         {
@@ -257,7 +280,14 @@ public class FishKeyStore
                     var pending = _filePath + ".pending";
                     if (File.Exists(_filePath))
                     {
-                        try { _keys = Decode(File.ReadAllBytes(_filePath)); return; }
+                        try
+                        {
+                            _keys = Decode(File.ReadAllBytes(_filePath), out var legacyPlaintext);
+                            // Skipped entries exist only in the original bytes; rewriting would lose them.
+                            if (legacyPlaintext && !_recoveryRequired) ProtectLegacyFile();
+                            else if (legacyPlaintext) WarnLegacy();
+                            return;
+                        }
                         catch
                         {
                             _unreadableOriginal = _recoveryRequired = true;
@@ -298,6 +328,34 @@ public class FishKeyStore
             }
             catch { WarnWrite(); }
         }
+    }
+
+    // Caller holds _keyLock and the path lock. A failure leaves the readable plaintext file in place.
+    private void ProtectLegacyFile()
+    {
+        WarnLegacy();
+        if (ConfigManager.ReadOnly) return;
+        var staged = _filePath + ".protect-candidate";
+        try
+        {
+            Write(_keys, staged);
+            var verified = Decode(File.ReadAllBytes(staged), out var stillPlaintext);
+            if (stillPlaintext || verified.Count != _keys.Count ||
+                _keys.Any(p => !verified.TryGetValue(p.Key, out var entry) || !SameEntry(p.Value, entry)))
+                throw new IOException("FiSH protection verification failed");
+            File.Move(staged, _filePath, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(staged); } catch { }
+            Log.Warning("The unencrypted FiSH key file could not be re-saved protected; its keys remain usable");
+        }
+    }
+
+    private static void WarnLegacy()
+    {
+        if (Interlocked.Exchange(ref _legacyWarning, 1) == 0)
+            Log.Warning("A FiSH key file was stored unencrypted by an older build; it is re-saved protected unless it needs recovery review");
     }
 
     internal static bool ValidEntry(string target, FishKeyEntry? entry) =>

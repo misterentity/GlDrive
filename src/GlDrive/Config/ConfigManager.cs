@@ -69,6 +69,7 @@ public class ConfigManager
 
             var result = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? new AppConfig();
             MigrateApiKeys(json, result);
+            MigrateControlToken(json, result);
             var mappingsMigrated = MigrateSectionsToMappings(result);
             MigrateThemeToCyberpunk(result);
             if (mappingsMigrated)
@@ -145,6 +146,7 @@ public class ConfigManager
         Tls.CertificateManager.GuardPendingConfiguration(JsonSerializer.Deserialize<AppConfig>(json, JsonOptions)!);
         Directory.CreateDirectory(AppDataFolder);
         string? beforeJson = File.Exists(ConfigFilePath) ? File.ReadAllText(ConfigFilePath) : null;
+        StoreControlToken(json);
         json = PrepareSerializedSettings(json, beforeJson);
         var next = JsonNode.Parse(json)!;
         JsonNode? before = null;
@@ -220,6 +222,7 @@ public class ConfigManager
         try { if (beforeJson != null) before = JsonNode.Parse(beforeJson); }
         catch (JsonException) { /* A damaged prior file cannot authorize a destructive import. */ }
         NormalizeLibraryEnable(before, next);
+        OmitStoredControlToken(next);
         ConfigDowngradeCompatibility.OmitDefaultSections(next);
         // Preserve the hand-edited optional block byte-for-byte, including invalid drafts.
         var hookSource = before is JsonObject && JsonNode.DeepEquals(before["hooks"], next["hooks"])
@@ -373,6 +376,44 @@ public class ConfigManager
         catch (Exception ex)
         {
             Log.Debug(ex, "API key migration check failed");
+        }
+    }
+
+    private static string SettingsControlToken(JsonNode? root) =>
+        root is JsonObject && root["controlApi"] is JsonObject control && control["token"] is JsonValue value &&
+        value.TryGetValue<string>(out var token) ? token : "";
+
+    private static void StoreControlToken(string json)
+    {
+        try
+        {
+            var token = SettingsControlToken(JsonNode.Parse(json));
+            if (token.Length > 0) CredentialStore.TrySaveControlToken(token);
+        }
+        catch (JsonException) { /* The save itself reports malformed settings. */ }
+    }
+
+    // Pure, so the predicted and the persisted representation agree: the token leaves the
+    // file only while Credential Manager already returns exactly this value.
+    private static void OmitStoredControlToken(JsonNode next)
+    {
+        var token = SettingsControlToken(next);
+        if (token.Length > 0 && CredentialStore.GetControlToken() == token) next["controlApi"]!["token"] = "";
+    }
+
+    private static void MigrateControlToken(string json, AppConfig config)
+    {
+        try
+        {
+            if (ReadOnly) return;
+            var token = SettingsControlToken(JsonNode.Parse(json));
+            if (token.Length == 0 || !CredentialStore.TrySaveControlToken(token)) return;
+            Save(config);
+            Log.Information("Moved the control API token from settings to Credential Manager");
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Control API token migration did not complete ({ErrorType}); the token stays in settings", ex.GetType().Name);
         }
     }
 

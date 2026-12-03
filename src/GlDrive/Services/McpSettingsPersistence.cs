@@ -99,7 +99,14 @@ public static class McpSettingsPersistence
         var listener = saved["controlApi"];
         if (listener == null) return "";
         if (listener is not JsonObject) throw new InvalidOperationException("The saved controlApi settings are invalid; settings were not saved.");
-        return listener["token"]?.GetValue<string>() ?? "";
+        return CurrentToken(listener.AsObject());
+    }
+
+    // An empty settings field means the token lives in Credential Manager, not that there is none.
+    private static string CurrentToken(JsonObject listener)
+    {
+        var saved = listener["token"]?.GetValue<string>() ?? "";
+        return saved.Length > 0 ? saved : CredentialStore.GetControlToken() ?? "";
     }
 
     private static void ValidatePort(int port)
@@ -138,7 +145,7 @@ public static class McpSettingsPersistence
             else listener = existing as JsonObject
                 ?? throw new InvalidOperationException("The saved controlApi settings are invalid; MCP settings were not saved.");
 
-            var token = listener["token"]?.GetValue<string>() ?? "";
+            var token = CurrentToken(listener);
             if (enabled && string.IsNullOrWhiteSpace(token))
             {
                 token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();

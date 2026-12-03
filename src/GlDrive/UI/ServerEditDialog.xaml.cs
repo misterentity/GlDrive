@@ -27,6 +27,15 @@ public partial class ServerEditDialog : Window
 
     // Computed paths for FreezablePath annotations — server id resolved at load time
     private string ServerId => _serverConfig.Id;
+    private readonly Dictionary<string, string> _shownChannelKeys = new(StringComparer.OrdinalIgnoreCase);
+
+    // The running IRC service owns the key file while it exists; a second instance would be overwritten by it.
+    private Irc.FishKeyStore? ChannelKeyStore()
+    {
+        if (ConfigManager.ReadOnly || string.IsNullOrWhiteSpace(_serverConfig.Id)) return null;
+        try { return _serverManager?.GetIrcService(_serverConfig.Id)?.KeyStore ?? new Irc.FishKeyStore(_serverConfig.Id); }
+        catch { return null; }
+    }
     public string MaxUploadSlotsFreezePath       => $"/servers/{ServerId}/spread/maxUploadSlots";
     public string MaxDownloadSlotsFreezePath     => $"/servers/{ServerId}/spread/maxDownloadSlots";
     public string SitePriorityFreezePath         => $"/servers/{ServerId}/spread/sitePriority";
@@ -134,10 +143,13 @@ public partial class ServerEditDialog : Window
             IrcFishEnabledBox.IsChecked = existing.Irc.FishEnabled;
             IrcFishModeBox.SelectedIndex = existing.Irc.FishMode == FishMode.CBC ? 1 : 0;
             IrcFishCharsetBox.Text = existing.Irc.FallbackCharset;
+            // Keys live in protected storage; show them in the form the settings field used.
+            var fishKeys = ChannelKeyStore();
             IrcChannelsBox.Text = string.Join("\n", existing.Irc.Channels.Select(c =>
             {
                 var prefix = c.AutoJoin ? "" : "-";
-                return string.IsNullOrEmpty(c.Key) ? $"{prefix}{c.Name}" : $"{prefix}{c.Name} {c.Key}";
+                var key = _shownChannelKeys[c.Name] = Irc.ChannelKeys.Display(existing, c, fishKeys == null ? null : fishKeys.GetKey);
+                return string.IsNullOrEmpty(key) ? $"{prefix}{c.Name}" : $"{prefix}{c.Name} {key}";
             }));
 
             if (!string.IsNullOrEmpty(existing.Irc.Host) && !string.IsNullOrEmpty(existing.Irc.Nick))
@@ -423,7 +435,11 @@ public partial class ServerEditDialog : Window
         _serverConfig.Irc.FallbackCharset = IrcFishCharsetBox.Text.Trim();
 
         // Parse channels (prefix with - to disable auto-join)
-        _serverConfig.Irc.Channels = IrcChannelEditor.Parse(IrcChannelsBox.Text, _serverConfig.Irc.Channels);
+        var previousChannels = _serverConfig.Irc.Channels;
+        _serverConfig.Irc.Channels = IrcChannelEditor.Parse(IrcChannelsBox.Text, previousChannels);
+        // A key that cannot be verified in protected storage stays in the settings field and keeps working.
+        if (ChannelKeyStore() is { } channelKeyStore)
+            Irc.ChannelKeys.Commit(_serverConfig, previousChannels, _shownChannelKeys, channelKeyStore);
 
         // Spread — SectionMappings is the source of truth; derive the
         // legacy Sections dict so SpreadJob / DashboardViewModel / MountService

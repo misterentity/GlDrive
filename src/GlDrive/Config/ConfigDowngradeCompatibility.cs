@@ -58,6 +58,7 @@ internal static class ConfigDowngradeCompatibility
             var root = JsonNode.Parse(reader.ReadToEnd())?.AsObject() ?? throw new JsonException("Settings must be an object");
             var changed = root.Remove("dataStewardship") | root.Remove("recovery");
             if (root["controlApi"] is JsonObject control) changed |= control.Remove("security");
+            changed |= RestoreSettingsSecrets(root);
             if (!changed) { result = new(configPath, null, null, null, write); return; }
             var backup = configPath + "." + Guid.NewGuid().ToString("N") + ".pre-downgrade";
             write(backup, original);
@@ -68,6 +69,31 @@ internal static class ConfigDowngradeCompatibility
             result = new(configPath, backup, original, projected, write);
         });
         return result!;
+    }
+
+    // The preceding release reads the token and JOIN keys only from settings. FiSH keys need
+    // nothing: that release already decrypts from the key store.
+    private static bool RestoreSettingsSecrets(JsonObject root)
+    {
+        var changed = false;
+        static bool Empty(JsonNode? node) => node is not JsonValue value || !value.TryGetValue<string>(out var text) || text.Length == 0;
+        if (root["controlApi"] is JsonObject control && Empty(control["token"]) && CredentialStore.GetControlToken() is { Length: > 0 } token)
+        {
+            control["token"] = token;
+            changed = true;
+        }
+        foreach (var server in (root["servers"] as JsonArray)?.OfType<JsonObject>() ?? [])
+        {
+            if (server["id"] is not JsonValue idValue || !idValue.TryGetValue<string>(out var id)) continue;
+            foreach (var channel in (server["irc"]?["channels"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                if (Empty(channel["key"]) && channel["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var name) &&
+                    CredentialStore.GetChannelKey(id, name) is { Length: > 0 } key)
+                {
+                    channel["key"] = key;
+                    changed = true;
+                }
+        }
+        return changed;
     }
 
     internal sealed class Preparation(string path, string? backupPath, byte[]? original, byte[]? projected, Action<string, byte[]> write)

@@ -319,6 +319,21 @@ public partial class App
         // Include disabled/orphan stores before outbound consumers begin; recovery
         // continues independently so disk failure cannot hold engine startup.
         Irc.FishKeyRecovery.Start(ConfigManager.AppDataPath);
+        PlaintextSecretCopies.Start(ConfigManager.AppDataPath);
+        // Before any IRC service exists, so no live key store can later overwrite a moved key.
+        if (settingsLoaded)
+        {
+            try
+            {
+                var moved = Irc.ChannelKeys.Migrate(config, id => new Irc.FishKeyStore(id));
+                if (moved > 0)
+                {
+                    ConfigManager.Save(config, "migration:channel-keys");
+                    Log.Information("Moved {Count} IRC channel keys from settings to protected storage", moved);
+                }
+            }
+            catch (Exception ex) { Log.Warning("Channel key migration did not complete ({ErrorType}); remaining keys stay in settings", ex.GetType().Name); }
+        }
         // Cleanup runs after logging is available, without delaying engine startup.
         using (ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow())
             _ = Task.Run(() =>
@@ -549,7 +564,12 @@ public partial class App
         RefreshControlApi(config);
         // Include freshly generated tokens; failed config loads cannot replace recovery evidence.
         if (settingsLoaded)
-            await Task.Run(() => new ConfigSecretCopy(ConfigManager.AppDataPath).CopyAndVerify(config));
+            await Task.Run(() => new ConfigSecretCopy(ConfigManager.AppDataPath).CopyAndVerify(config, (server, channel) =>
+            {
+                var live = _serverManager.GetIrcService(server.Id)?.KeyStore;
+                return Irc.ChannelKeys.Display(server, channel, name => live != null ? live.GetKey(name)
+                    : GlDrive.Services.Recovery.PortableBackupService.ReadFishFile(server.Id).GetValueOrDefault(name));
+            }));
 
         // Init tray
         _trayViewModel = new TrayViewModel(_serverManager, config, notificationStore);

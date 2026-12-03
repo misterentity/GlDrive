@@ -183,6 +183,9 @@ public class ControlApiConfig
 {
     public bool Enabled { get; set; }
     public int Port { get; set; } = 8756;
+    // Kept in Credential Manager. The settings field is only read from files written by
+    // older builds, or when the credential write could not be verified.
+    [System.Text.Json.Serialization.JsonConverter(typeof(ControlTokenJsonConverter))]
     public string Token { get; set; } = "";
     public AutomationSecurityConfig Security { get; set; } = new();
 }

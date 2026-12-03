@@ -7,7 +7,7 @@ using GlDrive.Config;
 
 namespace GlDrive.Services;
 
-/// <summary>Copyable client setup. These values do not register a client or contain credentials.</summary>
+/// <summary>Copyable client setup. These values do not register a client; they carry a credential only when a scoped token was supplied.</summary>
 public sealed record McpSetupInfo(string AdapterPath, bool AdapterAvailable, string Status,
     string ClaudeCodeCommand, string CodexCommand, string ClaudeDesktopJson);
 
@@ -20,8 +20,22 @@ public static class McpSetupService
     internal const int MaxCatalogBytes = 2 * 1024 * 1024;
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
 
-    public static McpSetupInfo GetSetup(string? baseDirectory = null)
+    /// <summary>What a newly registered bridge may do: everything the app offers except reading or changing stored secrets and local files.</summary>
+    internal static readonly string[] BridgeScopes = ["Observe", "Operate", "Configure", "RemoteAdmin"];
+
+    internal static AutomationClientConfig NewBridgeClient(DateTimeOffset now) => new()
     {
+        Name = "MCP bridge " + now.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        Scopes = [.. BridgeScopes],
+        AllowDestructive = true
+    };
+
+    /// <param name="scopedToken">A scoped client token handed to the bridge through its environment.
+    /// Without one the bridge falls back to the owner token, as registrations made by older builds do.</param>
+    public static McpSetupInfo GetSetup(string? baseDirectory = null, string? scopedToken = null)
+    {
+        if (scopedToken != null && !scopedToken.All(char.IsAsciiLetterOrDigit)) throw new ArgumentException("Unexpected token format", nameof(scopedToken));
+        string env = scopedToken == null ? "" : "--env GLDRIVE_CONTROL_TOKEN=" + scopedToken + " ";
         string adapter = Path.GetFullPath(Path.Combine(baseDirectory ?? AppContext.BaseDirectory, "mcp", "GlDrive.Mcp.exe"));
         bool available = File.Exists(adapter);
         string quotedPath = "'" + adapter.Replace("'", "''", StringComparison.Ordinal) + "'";
@@ -29,13 +43,15 @@ public static class McpSetupService
             available
                 ? "MCP adapter found. Add it to your client using one of the commands below."
                 : "MCP adapter is missing from this installation. Install or repair the full GlDrive release, then reopen this panel. Commands below are setup instructions, not completed registrations.",
-            "claude mcp add --transport stdio --scope user fmountr -- " + quotedPath,
-            "codex mcp add fmountr -- " + quotedPath,
+            "claude mcp add --transport stdio --scope user " + env + "fmountr -- " + quotedPath,
+            "codex mcp add fmountr " + env + "-- " + quotedPath,
             JsonSerializer.Serialize(new
             {
                 mcpServers = new
                 {
-                    fmountr = new { command = adapter, args = Array.Empty<string>() }
+                    fmountr = scopedToken == null
+                        ? (object)new { command = adapter, args = Array.Empty<string>() }
+                        : new { command = adapter, args = Array.Empty<string>(), env = new Dictionary<string, string> { ["GLDRIVE_CONTROL_TOKEN"] = scopedToken } }
                 }
             }, new JsonSerializerOptions { WriteIndented = true }));
     }

@@ -52,6 +52,30 @@ public sealed class BridgeTests
     }
 
     [Fact]
+    public void TokenComesFromEnvironmentThenSettingsThenCredentialStore()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "{\"controlApi\":{\"enabled\":true,\"port\":9876,\"token\":\"\"}}");
+            Assert.Equal("stored-secret", ControlConnection.Load(_ => null, path, () => "stored-secret").Token);
+            Assert.Equal("env-secret", ControlConnection.Load(key => key == "GLDRIVE_CONTROL_TOKEN" ? "env-secret" : null, path, () => "stored-secret").Token);
+            Assert.Contains("no control API token", Assert.Throws<BridgeException>(() => ControlConnection.Load(_ => null, path, () => null)).Message);
+
+            // A token still in settings was written by an older app after the credential was stored.
+            File.WriteAllText(path, "{\"controlApi\":{\"enabled\":true,\"token\":\"legacy-secret\"}}");
+            Assert.Equal("legacy-secret", ControlConnection.Load(_ => null, path, () => "stored-secret").Token);
+            File.WriteAllText(path, "{\"controlApi\":{\"enabled\":true}}");
+            Assert.Equal("stored-secret", ControlConnection.Load(_ => null, path, () => "stored-secret").Token);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void MissingCredentialReadsAsAbsent() =>
+        Assert.Null(WindowsCredential.Read("GlDrive:test:absent-" + Guid.NewGuid().ToString("N")));
+
+    [Fact]
     public void TransportNeverUsesProxyRedirectsOrCookies()
     {
         using var handler = ControlApiClient.CreateHandler();
