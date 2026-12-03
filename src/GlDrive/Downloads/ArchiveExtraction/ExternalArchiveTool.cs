@@ -94,20 +94,20 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
             WorkingDirectory = staging.Path,
         };
 
+        string? stdinPassword = null;
         if (isUnrar)
         {
             // UnRAR syntax:
-            //   UnRAR x -y -o+ -inul [-p-] [-p<password>] <archive> <destDir>\
+            //   UnRAR x -y -o+ -inul -ol- [-p-] [-p] [-p<password>] <archive> <destDir>\
             psi.ArgumentList.Add("x");                     // extract with full paths
             psi.ArgumentList.Add("-y");                    // yes to all prompts
             if (overwriteMode == 0) psi.ArgumentList.Add("-o+");      // overwrite
             else if (overwriteMode == 1) psi.ArgumentList.Add("-o-"); // skip existing
             else psi.ArgumentList.Add("-or");                         // rename auto
             psi.ArgumentList.Add("-inul");                 // disable ALL output
-            if (string.IsNullOrEmpty(password))
-                psi.ArgumentList.Add("-p-");               // prevent password prompt
-            else
-                psi.ArgumentList.Add($"-p{password}");
+            psi.ArgumentList.Add("-ol-");                  // skip symbolic links (7.0+; ignored by older builds)
+            (var passwordSwitch, stdinPassword) = UnrarPassword(password);
+            psi.ArgumentList.Add(passwordSwitch);
             psi.ArgumentList.Add(archivePath);
             psi.ArgumentList.Add(staging.Path + Path.DirectorySeparatorChar);
         }
@@ -141,7 +141,12 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
         // Close stdin immediately so the child can't block reading from it.
         // UnRAR's -y covers most interactive prompts, but some edge cases (like
         // file-in-use warnings) would otherwise read from stdin and block forever.
-        try { proc.StandardInput.Close(); } catch { }
+        try
+        {
+            if (stdinPassword != null) proc.StandardInput.WriteLine(stdinPassword);
+            proc.StandardInput.Close();
+        }
+        catch { }
 
         // Show indeterminate progress while the external tool runs.
         var spinCts = new CancellationTokenSource();
@@ -207,6 +212,18 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
     }
 
     /// <summary>
+    /// A bare -p makes UnRAR read the password from redirected stdin, keeping it off the process
+    /// command line, where any local process can read it. Only printable ASCII goes that way:
+    /// the charset UnRAR applies to piped input varies by version, and a mangled password would
+    /// fail an archive that extracts today. -p- means "no password, do not prompt".
+    /// </summary>
+    internal static (string Switch, string? Stdin) UnrarPassword(string password)
+    {
+        if (string.IsNullOrEmpty(password)) return ("-p-", null);
+        return password.All(c => c is >= ' ' and <= '~') ? ("-p", password) : ($"-p{password}", null);
+    }
+
+    /// <summary>
     /// Move an external tool's output from its private staging directory into the real
     /// output folder, applying the overwrite mode and refusing any path that escapes it.
     /// The tool never writes into the output folder directly, so a failed run leaves nothing.
@@ -217,7 +234,7 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
         var safeOutput = Path.GetFullPath(outputDir);
         if (!safeOutput.EndsWith(Path.DirectorySeparatorChar)) safeOutput += Path.DirectorySeparatorChar;
 
-        foreach (var stagedFile in Directory.EnumerateFiles(stagingDir, "*", SearchOption.AllDirectories))
+        foreach (var stagedFile in EnumerateStagedFiles(new DirectoryInfo(stagingDir)))
         {
             ct.ThrowIfCancellationRequested();
             var relative = Path.GetRelativePath(stagingDir, stagedFile);
@@ -241,7 +258,32 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
 
             var parent = Path.GetDirectoryName(destination);
             if (parent != null) Directory.CreateDirectory(parent);
+            MarkOfTheWeb.TryApply(stagedFile);
             File.Move(stagedFile, destination, overwrite: overwriteMode == 0);
+        }
+    }
+
+    // A symlink or junction planted by the archive would be moved out as a live link, or walked
+    // into and its target's files moved. OneDrive and dedup placeholders are reparse points
+    // too, but have no link target and are ordinary output.
+    private static IEnumerable<string> EnumerateStagedFiles(DirectoryInfo directory)
+    {
+        foreach (var entry in directory.EnumerateFileSystemInfos())
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && entry.LinkTarget != null)
+            {
+                Log.Warning("Skipping linked archive entry: {Key}", entry.Name);
+                continue;
+            }
+
+            if (entry is DirectoryInfo subdirectory)
+            {
+                foreach (var file in EnumerateStagedFiles(subdirectory)) yield return file;
+            }
+            else
+            {
+                yield return entry.FullName;
+            }
         }
     }
 

@@ -81,9 +81,14 @@ public sealed class ServerLoginGate : IAccountLoginGate
     private readonly object _lock = new();
     public string Key { get; }
 
-    public ServerLoginGate(string key, int limit, int maxLimit, int reserved = 0)
+    // What log lines call this gate. The key is host:port:username, which does not belong in a
+    // log that gets shared; the server id is what every other subsystem logs.
+    internal string LogName { get; }
+
+    public ServerLoginGate(string key, int limit, int maxLimit, int reserved = 0, string? serverId = null)
     {
         Key = key;
+        LogName = string.IsNullOrEmpty(serverId) ? ServerLoginGateRegistry.AnonymousName(key) : serverId;
         _maxLimit = Math.Max(1, maxLimit);
         _limit = Math.Clamp(limit, 1, _maxLimit);
         // Never reserve so much that the main pool can't get a single login.
@@ -141,7 +146,7 @@ public sealed class ServerLoginGate : IAccountLoginGate
         if (Interlocked.Decrement(ref _held) < 0)
         {
             Interlocked.Increment(ref _held); // undo
-            Log.Warning("ServerLoginGate[{Key}]: over-release ignored (held would go negative)", Key);
+            Log.Warning("ServerLoginGate[{Server}]: over-release ignored (held would go negative)", LogName);
             return;
         }
         SafeRelease(_sem);
@@ -195,8 +200,8 @@ public sealed class ServerLoginGate : IAccountLoginGate
             _ = _general.WaitAsync();
         for (var i = 0; i < priorityToPark; i++)
             _ = _priority.WaitAsync();
-        Log.Information("ServerLoginGate[{Key}]: tightened to {Limit} (parked {Parked} total, fxpSubCap {Fxp}, mainSubCap {Main})",
-            Key, newLimit, _parked, _priorityLimit, _generalLimit);
+        Log.Information("ServerLoginGate[{Server}]: tightened to {Limit} (parked {Parked} total, fxpSubCap {Fxp}, mainSubCap {Main})",
+            LogName, newLimit, _parked, _priorityLimit, _generalLimit);
     }
 }
 
@@ -213,13 +218,18 @@ public static class ServerLoginGateRegistry
     public static string KeyFor(string host, int port, string user) =>
         $"{host.ToLowerInvariant()}:{port}:{user.ToLowerInvariant()}";
 
+    /// <summary>Stable, non-reversible stand-in for an account key when no server id was supplied.</summary>
+    internal static string AnonymousName(string key) => "account-" + Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)), 0, 4).ToLowerInvariant();
+
     /// <summary>
     /// Get (or create) the shared gate for an account. The usable limit is
     /// <paramref name="cap"/> − <paramref name="headroom"/> (min 1), leaving headroom
     /// for transient ungated logins (e.g. ghost-kill). The first caller's cap/headroom
     /// win; later callers for the same account reuse the existing gate.
     /// </summary>
-    public static ServerLoginGate GetOrCreate(string host, int port, string user, int cap, int headroom)
+    public static ServerLoginGate GetOrCreate(string host, int port, string user, int cap, int headroom,
+        string? serverId = null)
     {
         var key = KeyFor(host, port, user);
         return Gates.GetOrAdd(key, k =>
@@ -232,9 +242,10 @@ public static class ServerLoginGateRegistry
             // second FXP borrow deterministically timed out at the gate. With only
             // 1 usable login there is nothing to reserve (main needs it).
             var reserved = Math.Min(2, usable - 1);
-            Log.Information("ServerLoginGate[{Key}]: created (cap={Cap}, headroom={Head}, usable={Usable}, fxpReserved={Reserved})",
-                k, cap, headroom, usable, reserved);
-            return new ServerLoginGate(k, usable, usable, reserved);
+            var gate = new ServerLoginGate(k, usable, usable, reserved, serverId);
+            Log.Information("ServerLoginGate[{Server}]: created (cap={Cap}, headroom={Head}, usable={Usable}, fxpReserved={Reserved})",
+                gate.LogName, cap, headroom, usable, reserved);
+            return gate;
         });
     }
 

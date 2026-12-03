@@ -62,8 +62,44 @@ public sealed partial class PlexClient : IDisposable, IPlexWatchlistReader
         req.Headers.Add("X-Plex-Version", _version);
         req.Headers.Add("X-Plex-Device", "Windows");
         req.Headers.Add("X-Plex-Platform", "Windows");
-        if (!string.IsNullOrEmpty(Token)) req.Headers.Add("X-Plex-Token", Token);
+        if (!string.IsNullOrEmpty(Token))
+        {
+            if (!MayCarryToken(url))
+                throw new PlexException("Refusing to send the Plex token over plain HTTP to a non-private address.");
+            req.Headers.Add("X-Plex-Token", Token);
+        }
         return req;
+    }
+
+    /// <summary>
+    /// HTTPS anywhere; plain HTTP only to this machine or a private-range address (RFC 1918,
+    /// link-local, IPv6 unique-local), where many servers offer nothing else. A host name over
+    /// HTTP is refused: where it resolves is not known until the token is already on the wire.
+    /// </summary>
+    internal static bool MayCarryToken(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme == Uri.UriSchemeHttps) return true;
+        if (uri.Scheme != Uri.UriSchemeHttp) return false;
+        if (uri.IsLoopback) return true;
+        if (!IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address)) return false;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return address.IsIPv6UniqueLocal || address.IsIPv6LinkLocal;
+        var b = address.GetAddressBytes();
+        return b[0] == 10 || b[0] == 172 && b[1] is >= 16 and <= 31 || b[0] == 192 && b[1] == 168 ||
+               b[0] == 169 && b[1] == 254;
+    }
+
+    /// <summary>
+    /// Connections to probe, in rounds: every HTTPS one first, then, only if none of those
+    /// answers, the plain-HTTP ones on a private address. Others are never contacted.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<string>> ProbeRounds(PlexResource server)
+    {
+        var uris = OrderConnections(server).Select(c => c.Uri).Distinct().ToList();
+        static bool Https(string u) => u.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        return [uris.Where(Https).ToList(), uris.Where(u => !Https(u) && MayCarryToken(u)).ToList()];
     }
 
     // ---- OAuth PIN flow ----
@@ -526,13 +562,20 @@ public sealed partial class PlexClient : IDisposable, IPlexWatchlistReader
     /// Probe a server's connections and return the first that actually responds.
     /// A server typically advertises local, remote-direct, and relay connections;
     /// any single one may be refused (no port forward, wrong LAN, offline), so we
-    /// must test rather than guess. Probes concurrently and takes the first success.
+    /// must test rather than guess. Probes each round concurrently and takes the first success.
     /// </summary>
     public async Task<string?> FindWorkingConnectionAsync(PlexResource server, CancellationToken ct)
     {
-        var uris = OrderConnections(server).Select(c => c.Uri).Distinct().ToList();
-        if (uris.Count == 0) return null;
+        foreach (var round in ProbeRounds(server))
+        {
+            if (round.Count == 0) continue;
+            if (await FirstRespondingAsync(round, ct) is { } winner) return winner;
+        }
+        return null;
+    }
 
+    private async Task<string?> FirstRespondingAsync(IReadOnlyList<string> uris, CancellationToken ct)
+    {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var probes = uris.ToDictionary(u => ProbeAsync(u, cts.Token));
         var pending = new List<Task<bool>>(probes.Keys);

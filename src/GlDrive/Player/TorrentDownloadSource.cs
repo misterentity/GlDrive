@@ -188,6 +188,9 @@ internal sealed class TorrentDownloadSource : IWholeDownloadSource, IDisposable,
             }
             // Disposal above stops writers, saves fast resume and sweeps skipped-file artifacts.
             token.ThrowIfCancellationRequested();
+            for (var i = 0; i < torrent.Files.Count; i++)
+                if (!decisions[i].IsBlocked)
+                    MarkOfTheWeb.TryApply(Path.Combine(root, torrent.Files[i].Path));
             progress?.Report(new DownloadProgress(total, total, 0, StatusDetail: "Verified and saved"));
         }
 

@@ -286,4 +286,16 @@ public class ServerLoginGateTests
         Assert.False(await gate.TryAcquireAsync(default, Now, priority: false));
         Assert.Equal(2, gate.Held);
     }
+
+    [Fact]
+    public void Log_lines_name_the_gate_by_server_id_never_by_host_and_username()
+    {
+        var named = ServerLoginGateRegistry.GetOrCreate("logname.example.test", 2121, "user0", 4, 1, "server-id-1");
+        var bare = ServerLoginGateRegistry.GetOrCreate("logname2.example.test", 2121, "user0", 4, 1);
+
+        Assert.Equal("server-id-1", named.LogName);
+        Assert.Matches("^account-[0-9a-f]{8}$", bare.LogName);
+        Assert.Equal(bare.LogName, ServerLoginGateRegistry.AnonymousName(bare.Key));
+        Assert.Contains("user0", bare.Key);
+    }
 }

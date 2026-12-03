@@ -128,6 +128,65 @@ public sealed class AutomationReviewRegressionTests
     }
 
     [Theory]
+    [InlineData("""{"op":"replace","path":"/downloads/localPath","value":"D:\\Synthetic\\Movies"}""", """replace /downloads/localPath = "D:\Synthetic\Movies" """)]
+    [InlineData("""{"op":"replace","path":"/downloads/maxRetries","value":7}""", "replace /downloads/maxRetries = 7")]
+    [InlineData("""{"op":"add","path":"/downloads/autoExtract","value":false}""", "add /downloads/autoExtract = false")]
+    [InlineData("""{"op":"test","path":"/downloads/note","value":null}""", "test /downloads/note = null")]
+    [InlineData("""{"op":"remove","path":"/servers/1"}""", "remove /servers/1")]
+    [InlineData("""{"op":"replace","path":"/servers/0/connection","value":{"host":"sitea.example.test","password":"private-value","port":21}}""",
+        """replace /servers/0/connection = {"host":"sitea.example.test","password":"[redacted]","port":21}""")]
+    public void Configuration_approval_shows_what_each_nonsecret_setting_becomes(string operation, string expected)
+    {
+        var description = AutomationApprovalDescription.Describe("config_patch", Json("""{"operations":[""" + operation + "]}"), "Review", null);
+        Assert.Contains(expected.TrimEnd(), description.Split('\n'));
+        Assert.DoesNotContain("private-value", description);
+    }
+
+    [Theory]
+    [InlineData("/servers/0/connection/password", "\"private-value\"")]
+    [InlineData("/controlApi/token", "\"private-value\"")]
+    [InlineData("/controlApi/security/clients/0/tokenHash", "\"private-value\"")]
+    [InlineData("/hooks", "[{\"command\":\"private-value\"}]")]
+    [InlineData("/hooks/0/command", "\"private-value\"")]
+    [InlineData("/openRouter/apiKey", "\"private-value\"")]
+    [InlineData("", "{\"note\":\"private-value\"}")]
+    public void Configuration_approval_never_shows_a_credential(string path, string value)
+    {
+        var description = AutomationApprovalDescription.Describe("config_patch",
+            Json("{\"operations\":[{\"op\":\"replace\",\"path\":\"" + path + "\",\"value\":" + value + "}]}"), "Review", null);
+        Assert.Contains("replace " + path + " (value omitted)", description);
+        Assert.DoesNotContain("private-value", description);
+    }
+
+    [Fact]
+    public void Configuration_approval_truncates_a_long_value()
+    {
+        var description = AutomationApprovalDescription.Describe("config_patch",
+            JsonSerializer.SerializeToElement(new { operations = new[] { new { op = "replace", path = "/downloads/note", value = new string('a', 5000) } } }), "Review", null);
+        Assert.Contains("… (5002 characters)", description);
+        Assert.True(description.Length < 400);
+    }
+
+    [Theory]
+    [InlineData("\u202E")] // right-to-left override
+    [InlineData("\u2066")] // left-to-right isolate
+    [InlineData("\u200B")] // zero-width space
+    [InlineData("\u2028")] // line separator
+    [InlineData("\u0007")]
+    [InlineData("\U000E0041")] // tag character, outside the BMP
+    public void Approval_text_drops_characters_that_reorder_or_hide_what_is_displayed(string hidden)
+    {
+        var description = AutomationApprovalDescription.Describe("config_patch", JsonSerializer.SerializeToElement(new
+        {
+            pointer = "/downloads" + hidden + "/localPath",
+            operations = new[] { new { op = "replace", path = "/downloads/localPath", value = "D:/Synthetic/gpj" + hidden + ".exe" } }
+        }), "Review", null);
+        Assert.DoesNotContain(hidden, description, StringComparison.Ordinal);
+        Assert.Contains("pointer: /downloads /localPath", description);
+        Assert.Contains("= \"D:/Synthetic/gpj .exe\"", description);
+    }
+
+    [Theory]
     [InlineData("PASS private-password")]
     [InlineData("AUTHENTICATE private-password")]
     [InlineData("private-password")]

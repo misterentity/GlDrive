@@ -41,6 +41,7 @@ internal sealed class DownloadSource(FtpOperations ftp, StreamingDownloader down
                 await output.FlushAsync(ct);
             }
             ct.ThrowIfCancellationRequested();
+            MarkOfTheWeb.TryApply(temporary);
             File.Move(temporary, file.LocalPath, overwrite: true);
         }
         finally

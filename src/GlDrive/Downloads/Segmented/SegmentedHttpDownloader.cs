@@ -50,6 +50,9 @@ public static class SegmentedHttpDownloader
                 MaxLanes = lanes.Count,
                 Pacer = DownloadNetworkServices.Pacer,
                 OnBytes = DownloadNetworkServices.RecordBytes,
+                // The only caller is the app updater, which verifies its package itself; a
+                // zone tag there could carry over to the installed binaries.
+                MarkOfTheWeb = false,
             };
 
             using (KeepAwake.Acquire())

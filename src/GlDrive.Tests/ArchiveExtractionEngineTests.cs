@@ -259,6 +259,47 @@ public sealed class ArchiveExtractionEngineTests : IDisposable
     }
 
     [Theory]
+    [InlineData("", "-p-", null)]
+    [InlineData("S3cret pw!", "-p", "S3cret pw!")]
+    [InlineData("pässword", "-ppässword", null)]
+    [InlineData("tab\there", "-ptab\there", null)]
+    public void UnRAR_gets_an_ascii_password_on_stdin_not_on_its_command_line(
+        string password, string expectedSwitch, string? expectedStdin)
+    {
+        Assert.Equal((expectedSwitch, expectedStdin), ExternalArchiveTool.UnrarPassword(password));
+    }
+
+    [Fact]
+    public void External_tool_output_never_commits_through_a_link_planted_in_staging()
+    {
+        var output = Directory.CreateDirectory(Path.Combine(_root, "link-output")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(_root, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "private.txt"), "secret");
+
+        using (var staging = new ExternalArchiveTool.ExtractionStagingDirectory(output))
+        {
+            File.WriteAllText(Path.Combine(staging.Path, "movie.mkv"), "video");
+            var junction = Path.Combine(staging.Path, "Extras");
+            using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+                   {
+                       ArgumentList = { "/c", "mklink", "/J", junction, outside },
+                       UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                   })!)
+            {
+                mklink.WaitForExit();
+                Assert.Equal(0, mklink.ExitCode);
+            }
+            Assert.True(File.Exists(Path.Combine(junction, "private.txt")));
+
+            ExternalArchiveTool.CommitStagedOutput(staging.Path, output, 0, CancellationToken.None);
+        }
+
+        Assert.True(File.Exists(Path.Combine(output, "movie.mkv")));
+        Assert.False(Directory.Exists(Path.Combine(output, "Extras")));
+        Assert.Equal("secret", File.ReadAllText(Path.Combine(outside, "private.txt")));
+    }
+
+    [Theory]
     [InlineData(0, false, "")]
     [InlineData(0, true, "Release")]
     [InlineData(1, false, "Release")]

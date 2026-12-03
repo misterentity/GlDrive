@@ -89,7 +89,9 @@ public class MediaStreamServer : IDisposable
             var rawUrl = ctx.Request.RawUrl ?? "";
 
             // Verify auth token on all requests
-            if (ctx.Request.QueryString["token"] != _authToken)
+            if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                    System.Text.Encoding.UTF8.GetBytes(ctx.Request.QueryString["token"] ?? ""),
+                    System.Text.Encoding.UTF8.GetBytes(_authToken)))
             {
                 ctx.Response.StatusCode = 403;
                 ctx.Response.Close();

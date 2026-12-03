@@ -2044,7 +2044,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
         if (sc == null) return null;
         return ServerLoginGateRegistry.GetOrCreate(
             sc.Connection.Host, sc.Connection.Port, sc.Connection.Username,
-            sc.Pool.LoginCap, sc.Pool.LoginHeadroom);
+            sc.Pool.LoginCap, sc.Pool.LoginHeadroom, sc.Id);
     }
 
     /// <summary>

@@ -16,6 +16,19 @@ public sealed class ExecutableExtensionsTests
     [InlineData("go.cmd")]
     [InlineData("x.vbs")]
     [InlineData("x.lnk")]
+    [InlineData("manual.chm")]
+    [InlineData("Setup.appref-ms")]
+    [InlineData("app.application")]
+    [InlineData("fix.diagcab")]
+    [InlineData("x.sct")]
+    [InlineData("x.wsc")]
+    [InlineData("Read Me.website")]
+    [InlineData("x.msh")]
+    [InlineData("x.msh1")]
+    [InlineData("x.msh2")]
+    [InlineData("x.mshxml")]
+    [InlineData("x.msh1xml")]
+    [InlineData("x.MSH2XML")]
     public void ExecutableEntries_are_detected(string key) =>
         Assert.True(ExecutableExtensions.IsExecutable(key));
 

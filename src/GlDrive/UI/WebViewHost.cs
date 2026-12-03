@@ -37,6 +37,13 @@ public class WebViewHost : ContentControl
         }
     }
 
+    // Compared as parsed scheme + host + port: a string prefix test lets "https://host.evil.tld"
+    // and "https://host@evil.tld" through for an allowed "https://host".
+    internal static bool IsSameOrigin(Uri allowed, string? candidate) =>
+        Uri.TryCreate(candidate, UriKind.Absolute, out var uri) &&
+        uri.Scheme == allowed.Scheme && uri.Port == allowed.Port &&
+        string.Equals(uri.IdnHost, allowed.IdnHost, StringComparison.OrdinalIgnoreCase);
+
     public async Task<bool> InitializeAsync(string url, bool allowCrossOrigin = false)
     {
         if (!IsRuntimeAvailable())
@@ -120,10 +127,11 @@ public class WebViewHost : ContentControl
 
             if (!allowCrossOrigin)
             {
-                var allowedOrigin = new Uri(url).GetLeftPart(UriPartial.Authority);
+                var allowed = new Uri(url);
+                var allowedOrigin = allowed.GetLeftPart(UriPartial.Authority);
                 _webView.CoreWebView2.NavigationStarting += (_, args) =>
                 {
-                    if (args.Uri != null && !args.Uri.StartsWith(allowedOrigin, StringComparison.OrdinalIgnoreCase))
+                    if (args.Uri != null && !IsSameOrigin(allowed, args.Uri))
                     {
                         args.Cancel = true;
                         Log.Warning("WebView2 blocked navigation to {Uri} (allowed: {Origin})", args.Uri, allowedOrigin);

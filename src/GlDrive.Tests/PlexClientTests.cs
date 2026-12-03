@@ -56,6 +56,60 @@ public class PlexClientTests
         Assert.Equal("https://10-0-0-5.hash.plex.direct:32400", PlexClient.PickConnectionUri(owned[0]));
     }
 
+    [Theory]
+    [InlineData("https://203.0.113.5:32400", true)]
+    [InlineData("https://10-0-0-5.hash.plex.direct:32400", true)]
+    [InlineData("http://10.0.0.5:32400", true)]
+    [InlineData("http://172.16.0.1:32400", true)]
+    [InlineData("http://172.31.255.254:32400", true)]
+    [InlineData("http://192.168.1.20:32400", true)]
+    [InlineData("http://169.254.10.10:32400", true)]
+    [InlineData("http://127.0.0.1:32400", true)]
+    [InlineData("http://localhost:32400", true)]
+    [InlineData("http://[::1]:32400", true)]
+    [InlineData("http://[fd12:3456:789a::1]:32400", true)]
+    [InlineData("http://[fe80::1]:32400", true)]
+    [InlineData("http://[::ffff:192.168.1.20]:32400", true)]
+    [InlineData("http://203.0.113.5:32400", false)]
+    [InlineData("http://172.32.0.1:32400", false)]
+    [InlineData("http://172.15.0.1:32400", false)]
+    [InlineData("http://192.169.1.1:32400", false)]
+    [InlineData("http://[2001:db8::1]:32400", false)]
+    [InlineData("http://[::ffff:203.0.113.5]:32400", false)]
+    [InlineData("http://plex.example.test:32400", false)]
+    [InlineData("http://10.0.0.5.example.test:32400", false)]
+    [InlineData("ftp://10.0.0.5", false)]
+    [InlineData("", false)]
+    public void Token_may_travel_over_https_or_over_http_to_a_private_address_only(string url, bool allowed) =>
+        Assert.Equal(allowed, PlexClient.MayCarryToken(url));
+
+    [Fact]
+    public void Probing_tries_https_first_and_falls_back_to_private_http_only()
+    {
+        var server = new PlexResource
+        {
+            Connections =
+            {
+                new PlexConnection { Uri = "http://203.0.113.5:32400", Protocol = "http" },
+                new PlexConnection { Uri = "http://10.0.0.5:32400", Protocol = "http", Local = true },
+                new PlexConnection { Uri = "https://relay.plex.direct:443", Protocol = "https", Relay = true },
+                new PlexConnection { Uri = "https://203-0-113-5.hash.plex.direct:32400", Protocol = "https" },
+                new PlexConnection { Uri = "https://10-0-0-5.hash.plex.direct:32400", Protocol = "https", Local = true },
+            },
+        };
+
+        var rounds = PlexClient.ProbeRounds(server);
+
+        Assert.Equal(2, rounds.Count);
+        Assert.Equal(
+        [
+            "https://10-0-0-5.hash.plex.direct:32400",
+            "https://203-0-113-5.hash.plex.direct:32400",
+            "https://relay.plex.direct:443",
+        ], rounds[0]);
+        Assert.Equal(["http://10.0.0.5:32400"], rounds[1]);
+    }
+
     [Fact]
     public void PickConnectionUri_falls_back_to_relay_when_only_option()
     {
