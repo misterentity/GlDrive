@@ -21,6 +21,12 @@ public class IrcConfig
     /// like text. Empty = UTF-8 only (decode as UTF-8, the modern default).
     /// </summary>
     public string FallbackCharset { get; set; } = "";
+    /// <summary>
+    /// On a channel with a FiSH key, ignore announce and request lines that arrived in plaintext
+    /// (their sender does not hold the key). Off = such lines still act and are only reported, so
+    /// a site whose bot posts in the clear on a keyed channel keeps racing.
+    /// </summary>
+    public bool RequireEncryptedAnnounces { get; set; }
     public List<IrcChannelConfig> Channels { get; set; } = [];
     public List<IrcAnnounceRule> AnnounceRules { get; set; } = [];
     public RequestFillerConfig RequestFiller { get; set; } = new();

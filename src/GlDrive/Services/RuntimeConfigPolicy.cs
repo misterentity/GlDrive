@@ -30,7 +30,7 @@ internal static class RuntimeConfigPolicy
             [typeof(MetadataFilterConfig)] = Map("Enabled MinImdbRating MinVotes AllowGenres DenyGenres SkipEndedShows LookupTimeoutSeconds"),
             [typeof(SectionMapping)] = Map("IrcSection RemoteSection Path TriggerRegex TagRules Enabled"),
             [typeof(SkiplistRule)] = Map("Pattern IsRegex Action Scope MatchDirectories MatchFiles Section Expression"),
-            [typeof(IrcConfig)] = Map(irc: "Enabled Host Port UseTls Nick AltNick RealName AutoConnect InviteNick FishEnabled FishMode FallbackCharset Channels AnnounceRules RequestFiller"),
+            [typeof(IrcConfig)] = Map(irc: "Enabled Host Port UseTls Nick AltNick RealName AutoConnect InviteNick FishEnabled FishMode FallbackCharset RequireEncryptedAnnounces Channels AnnounceRules RequestFiller"),
             [typeof(IrcChannelConfig)] = Map(irc: "Name Key AutoJoin Sitebot"),
             [typeof(IrcAnnounceRule)] = Map(irc: "Enabled Channel Pattern AutoRace"),
             [typeof(RequestFillerConfig)] = Map(irc: "Enabled Pattern FilledPattern Channel BotNick RequestPath DirectoryPrefix FilledCommand MaxPerHour CooldownSeconds")

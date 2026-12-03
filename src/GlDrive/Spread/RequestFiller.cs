@@ -87,6 +87,11 @@ public sealed class RequestFiller : IDisposable
     /// <summary>Unsubscribes this filler from its event sources; run once on dispose.</summary>
     public Action? Detach { get; set; }
 
+    /// <summary>Sender authentication shared with the announce listener; null admits everything.</summary>
+    public AnnounceTrustGate? Trust { get; set; }
+    /// <summary>The channel's trusted sitebot, used when this filler has no bot nick of its own.</summary>
+    public Func<string, SitebotChannelConfig?>? ChannelSitebot { get; set; }
+
     /// <summary>Request chatter must not reach the release-announce pipeline as a NEW release.</summary>
     public bool IsRequestTraffic(string text) =>
         MentionsRequestDirectory(text)
@@ -111,11 +116,16 @@ public sealed class RequestFiller : IDisposable
         if (!IrcLogStore.IsChannelName(target)) return;
         if (!string.IsNullOrEmpty(_config.Channel) &&
             !target.Equals(_config.Channel, StringComparison.OrdinalIgnoreCase)) return;
-        if (!string.IsNullOrEmpty(_config.BotNick) &&
-            !message.Nick.Equals(_config.BotNick, StringComparison.OrdinalIgnoreCase)) return;
+        var ownBot = !string.IsNullOrEmpty(_config.BotNick);
+        if (ownBot && !message.Nick.Equals(_config.BotNick, StringComparison.OrdinalIgnoreCase)) return;
+        var sitebot = ownBot ? null : ChannelSitebot?.Invoke(target);
+        var sitebotConfigured = sitebot is { Enabled: true } && !string.IsNullOrWhiteSpace(sitebot.BotNick);
+        if (sitebotConfigured && !SitebotEventParser.IsTrusted(sitebot, message.Nick, message.UserHost)) return;
 
         var ev = _parser.Parse(message.Text);
         if (ev == null) return;
+        // Covers the request line and the filled line: a forged "was REQFILLED" cancels a running fill.
+        if (Trust?.Admit(target, message.WasEncrypted, ownBot || sitebotConfigured) == false) return;
         _requestChannel = target;
         var now = _host.UtcNow();
 

@@ -33,6 +33,8 @@ public class IrcAnnounceListener : IDisposable
     public Func<bool>? SourceDown { get; set; }
     /// <summary>Request chatter (request/filled announces, REQUEST- directories) is not a release announce.</summary>
     public Func<string, bool>? IsRequestTraffic { get; set; }
+    /// <summary>Sender authentication for lines that parsed as an announce; null admits everything.</summary>
+    public AnnounceTrustGate? Trust { get; set; }
 
     public event Action<string, string, string, bool>? ReleaseAnnounced; // serverId, section, releaseName, autoRace
     public event Action<SitebotEvent>? SitebotEventReceived;
@@ -86,6 +88,11 @@ public class IrcAnnounceListener : IDisposable
             return;
 
         var channel = _channels.FirstOrDefault(c => c.Name.Equals(target, StringComparison.OrdinalIgnoreCase));
+        var senderConfigured = channel?.Sitebot is { Enabled: true } trusted && !string.IsNullOrWhiteSpace(trusted.BotNick);
+        // Asked once per message, and only for a line that parsed as an announce.
+        bool? admitted = null;
+        bool Admitted() => admitted ??= Trust?.Admit(target, message.WasEncrypted, senderConfigured) ?? true;
+
         if (channel?.Sitebot is { Enabled: true } sitebot && !string.IsNullOrWhiteSpace(sitebot.BotNick))
         {
             // Configuring channel trust also protects its legacy NEW rules. Empty trust
@@ -95,6 +102,7 @@ public class IrcAnnounceListener : IDisposable
                 message.Text, sitebot, message.Timestamp.ToUniversalTime());
             if (observation != null)
             {
+                if (!Admitted()) return;
                 if (ReleaseArtifactNames.IsPlausibleReleaseName(observation.Release))
                     ObserveChannelActivity(target, observation.Kind.ToString(), observation.Section, observation.Release, observation.ObservedAtUtc);
                 try { SitebotEventReceived?.Invoke(observation); }
@@ -124,6 +132,8 @@ public class IrcAnnounceListener : IDisposable
 
         foreach (var candidate in _matcher.Enumerate(target, message.Text))
         {
+            // Every consumer (auto-race, wishlist, request retry) hangs off ReleaseAnnounced.
+            if (ReleaseArtifactNames.IsPlausibleReleaseName(candidate.Release) && !Admitted()) return;
             if (candidate.RuleSource == "builtin")
             {
                 if (TryFireAnnounce(candidate.Section, candidate.Release, target, message.Text,
