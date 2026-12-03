@@ -207,7 +207,8 @@ public sealed class StagedFile : IAsyncDisposable
     }
 
     /// <param name="finalLength">Truncate to this length first (unknown-size downloads).</param>
-    public Task CommitAsync(long? finalLength = null)
+    /// <param name="markOfTheWeb">Tag the file as Internet-zone content before it takes its final name.</param>
+    public Task CommitAsync(long? finalLength = null, bool markOfTheWeb = false)
     {
         lock (_lock)
         {
@@ -216,6 +217,7 @@ public sealed class StagedFile : IAsyncDisposable
             _handle?.Dispose();
             _handle = null;
             _closed = true;
+            if (markOfTheWeb) MarkOfTheWeb.TryApply(StagingPath);
             System.IO.File.Move(StagingPath, File.LocalPath, overwrite: true);
             DeleteQuietly(SidecarPath);
             _committed = true;

@@ -36,6 +36,7 @@ internal static class ArchiveFileOperations
                 output.Flush(flushToDisk: true);
             }
             ct.ThrowIfCancellationRequested();
+            MarkOfTheWeb.TryApply(tempPath);
             File.Move(tempPath, destination, overwrite: true);
         }
         finally

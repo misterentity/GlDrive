@@ -241,6 +241,7 @@ internal sealed class ExternalArchiveTool : IExternalArchiveTool
 
             var parent = Path.GetDirectoryName(destination);
             if (parent != null) Directory.CreateDirectory(parent);
+            MarkOfTheWeb.TryApply(stagedFile);
             File.Move(stagedFile, destination, overwrite: overwriteMode == 0);
         }
     }

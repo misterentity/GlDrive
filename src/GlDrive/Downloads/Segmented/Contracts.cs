@@ -174,6 +174,9 @@ public sealed class SegmentedTransferOptions
     /// <summary>Called for every chunk received (network id, bytes) — data-allowance accounting.</summary>
     public Action<string?, long>? OnBytes { get; init; }
 
+    /// <summary>Tag each committed file as Internet-zone content (Zone.Identifier stream).</summary>
+    public bool MarkOfTheWeb { get; init; } = true;
+
     /// <summary>Called when a file is fully written and committed to its final name.</summary>
     public Action<TransferFile>? OnFileCompleted { get; init; }
 

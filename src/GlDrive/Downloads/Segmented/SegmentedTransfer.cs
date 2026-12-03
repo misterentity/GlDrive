@@ -661,7 +661,8 @@ public sealed class SegmentedTransfer
                     }
                 }
                 // An unknown-size file may have been refetched shorter than an earlier attempt.
-                await run.Staged[i].CommitAsync(run.Scheduler.IsSizeUnknown(i) ? run.Scheduler.SizeOf(i) : null);
+                await run.Staged[i].CommitAsync(run.Scheduler.IsSizeUnknown(i) ? run.Scheduler.SizeOf(i) : null,
+                    _options.MarkOfTheWeb);
             }
             catch (Exception ex)
             {
