@@ -341,12 +341,8 @@ public sealed class AgentClient : IDisposable
                 // Persist full raw response for user inspection.
                 try
                 {
-                    var dumpDir = Path.Combine(GlDrive.Config.ConfigManager.AppDataPath, "ai-data");
-                    Directory.CreateDirectory(dumpDir);
-                    var dumpPath = Path.Combine(dumpDir,
-                        $"last-response-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-                    File.WriteAllText(dumpPath,
-                        $"# model: {model}\n# tokens: {inputTok} in / {outputTok} out\n\n{msg}");
+                    var dumpPath = DumpResponse(Path.Combine(GlDrive.Config.ConfigManager.AppDataPath, "ai-data"),
+                        $"# model: {model}\n# tokens: {inputTok} in / {outputTok} out\n\n{msg}", DateTime.Now);
                     Log.Warning("AgentClient parse failed — full response dumped to {Path}", dumpPath);
                 }
                 catch { /* best-effort */ }
@@ -366,6 +362,23 @@ public sealed class AgentClient : IDisposable
             Log.Warning(ex, "AgentClient call failed");
             return new AgentRunOutcome { ErrorMessage = ex.Message };
         }
+    }
+
+    internal const int MaxResponseDumps = 10;
+
+    /// <summary>Writes an unparseable response for inspection and keeps only the newest few.</summary>
+    internal static string DumpResponse(string dumpDir, string content, DateTime now)
+    {
+        Directory.CreateDirectory(dumpDir);
+        var dumpPath = Path.Combine(dumpDir, $"last-response-{now:yyyyMMdd-HHmmss}.txt");
+        GlDrive.Util.SecureFile.WriteAllTextRestricted(dumpPath, content);
+        // The timestamp in the name sorts chronologically.
+        foreach (var old in Directory.GetFiles(dumpDir, "last-response-*.txt")
+                     .OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Skip(MaxResponseDumps))
+        {
+            try { File.Delete(old); } catch { }
+        }
+        return dumpPath;
     }
 
     /// <summary>Very rough per-model cost estimator. Revisit when pricing changes.</summary>
