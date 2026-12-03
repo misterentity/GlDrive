@@ -1,4 +1,9 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using GlDrive.AiAgent;
 
 namespace GlDrive.Services.Automation;
 
@@ -52,7 +57,8 @@ internal static class AutomationApprovalDescription
             foreach (var operation in operations.EnumerateArray().Take(100))
             {
                 var action = Text(operation, "op");
-                details.Add((action is "add" or "replace" or "remove" or "test" ? action : "change") + " " + Display(Text(operation, "path") ?? "[unknown pointer]") + " (value omitted)");
+                var path = Text(operation, "path");
+                details.Add((action is "add" or "replace" or "remove" or "test" ? action : "change") + " " + Display(path ?? "[unknown pointer]") + PatchValue(path, operation));
             }
         if (tool == "installer.profile_set" && args.TryGetProperty("profile", out var profile) && profile.ValueKind == JsonValueKind.Object)
             details.Add("Installer profile fields will be changed; credential values are omitted.");
@@ -64,6 +70,52 @@ internal static class AutomationApprovalDescription
         }
         return string.Join("\n", details);
     }
-    private static string Display(string value) => value.Length > 1024 ? "[value exceeds display limit]" : new string(value.Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+
+    private const int PatchValueLimit = 200;
+    private static readonly JsonSerializerOptions ReadableJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // The reviewer has to see what a setting becomes, not just which one. Credentials stay
+    // hidden by the same rules config_get applies, including ones nested inside a replaced
+    // object; the value is redacted as a child of its parent so the operation's own pointer is
+    // judged too.
+    private static string PatchValue(string? path, JsonElement operation)
+    {
+        if (!operation.TryGetProperty("value", out var value)) return "";
+        var cut = path?.LastIndexOf('/') ?? -1;
+        if (cut < 0) return " (value omitted)";
+        try
+        {
+            var key = JsonPointer.Unescape(path![(cut + 1)..]);
+            var node = JsonNode.Parse(value.GetRawText());
+            var holder = new JsonObject { [key] = node };
+            ConfigurationAutomation.Redact(holder, false, path[..cut]);
+            // Redact swaps a credential for a placeholder node and edits anything else in place.
+            if (ConfigSecretPointers.IsSecret(path) || !ReferenceEquals(holder[key], node)) return " (value omitted)";
+            // A plain string is shown as typed: JSON escaping would double every backslash in a path.
+            var text = value.ValueKind == JsonValueKind.String ? '"' + value.GetString() + '"'
+                : node?.ToJsonString(ReadableJson) ?? "null";
+            if (text.Length > PatchValueLimit) text = text[..PatchValueLimit] + "… (" + text.Length + " characters)";
+            return " = " + Display(text);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return " (value omitted)";
+        }
+    }
+
+    // Format characters (bidi overrides, zero-width) and line separators can reorder or hide
+    // what the reviewer reads, so they go the same way as control characters.
+    private static string Display(string value)
+    {
+        if (value.Length > 1024) return "[value exceeds display limit]";
+        var text = new StringBuilder(value.Length);
+        foreach (var rune in value.EnumerateRunes())
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+                text.Append(' ');
+            else
+                text.Append(rune.ToString());
+        return text.ToString();
+    }
     private static string? Text(JsonElement args, string name) => args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
