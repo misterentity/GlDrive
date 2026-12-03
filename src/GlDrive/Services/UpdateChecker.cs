@@ -716,15 +716,30 @@ public class UpdateChecker : IDisposable
     {
         try
         {
-            if (!ScheduledTaskExists(UpdateTaskHandoff.TaskName))
+            var installProtected = UpdateInstaller.IsProtectedInstall(UpdateSecurePaths.OwnDirectory);
+            var unavailable = UpdateTaskHandoff.TaskRouteUnavailableReason(installProtected,
+                installProtected && ScheduledTaskExists(UpdateTaskHandoff.TaskName));
+            if (unavailable != null)
             {
-                Log.Information("Update task {Task} is not registered — falling back to interactive elevation. " +
-                                "Re-run the installer to enable unattended updates.", UpdateTaskHandoff.TaskName);
+                Log.Information("Unattended update task not used: {Reason} — falling back to interactive " +
+                                "elevation. Re-run the installer to enable unattended updates.", unavailable);
                 return false;
             }
 
             UpdateTaskHandoff.Write(UpdateTaskHandoff.DefaultPath,
                 new UpdateTaskHandoff(pid, packageDir, tagName ?? "(unknown)", DateTime.UtcNow));
+
+            // The task rejects silently, after this process has already exited. Run its exact
+            // validation here first so anything it would refuse still gets installed.
+            string? rejection = null;
+            if (UpdateTaskHandoff.TryRead(UpdateTaskHandoff.DefaultPath, DateTime.UtcNow,
+                    reason => rejection = reason) is null)
+            {
+                Log.Warning("Update hand-off would be rejected by the update task ({Reason}) — falling " +
+                            "back to interactive elevation", rejection);
+                UpdateTaskHandoff.Clear(UpdateTaskHandoff.DefaultPath);
+                return false;
+            }
 
             // /run takes no caller-supplied arguments: the task action is fixed at install time and
             // points at the installed executable, so nothing here can redirect what SYSTEM runs.
@@ -770,7 +785,7 @@ public class UpdateChecker : IDisposable
 
     private void LaunchUpdater(VerifiedUpdatePackage package, string? tagName = null)
     {
-        var packageDir = Path.Combine(Path.GetTempPath(), $"gldrive-update-{Guid.NewGuid():N}");
+        var packageDir = Path.Combine(Path.GetTempPath(), UpdateTaskHandoff.NewPackageDirName());
         Directory.CreateDirectory(packageDir);
         File.Move(package.ZipPath, Path.Combine(packageDir, "update.zip"), overwrite: true);
         File.WriteAllText(Path.Combine(packageDir, "checksums.sha256"), package.ChecksumText);
@@ -895,8 +910,37 @@ public class UpdateChecker : IDisposable
         RestartRequested?.Invoke();
     }
 
+    /// <summary>
+    /// Removes this user's finished update packages (~150 MB each). The elevated updater no
+    /// longer deletes them: a recursive delete it performed inside a user-writable directory could
+    /// be redirected onto other files. A package older than the hand-off lifetime can no longer be
+    /// installed, so nothing in flight is touched.
+    /// </summary>
+    internal static int SweepStalePackages(string tempDir, DateTime nowUtc)
+    {
+        var removed = 0;
+        try
+        {
+            foreach (var package in Directory.EnumerateDirectories(tempDir, UpdateTaskHandoff.PackageDirPrefix + "*"))
+            {
+                try
+                {
+                    if (!UpdateTaskHandoff.IsPackageDirName(Path.GetFileName(package)) ||
+                        nowUtc - Directory.GetCreationTimeUtc(package) < UpdateTaskHandoff.MaxAge) continue;
+                    Directory.Delete(package, true);
+                    removed++;
+                }
+                catch (Exception ex) { Log.Debug(ex, "Could not remove stale update package {Package}", package); }
+            }
+        }
+        catch (Exception ex) { Log.Debug(ex, "Could not sweep stale update packages"); }
+        return removed;
+    }
+
     public static void CleanupOldUpdateFiles()
     {
+        SweepStalePackages(Path.GetTempPath(), DateTime.UtcNow);
+
         // The ordinary process only observes. Receipts and the shared mutation lock live in
         // the protected install root; expected lack of write access is not a recovery fault.
         if (!UpdateProbation.InstalledStore().HasPreviousFiles()) return;
@@ -953,6 +997,7 @@ public class UpdateChecker : IDisposable
 
             while (!token.IsCancellationRequested)
             {
+                SweepStalePackages(Path.GetTempPath(), DateTime.UtcNow);
                 var release = await CheckForUpdateAsync();
                 if (release != null)
                 {

@@ -112,19 +112,23 @@ public sealed class ScreenshotModeIsolationTests
     {
         var source = ReadSource("src/GlDrive/Services/UpdateInstaller.cs");
         var entry = source.IndexOf("public static int ApplyUpdateFromTask()", StringComparison.Ordinal);
-        var clear = source.IndexOf("UpdateTaskHandoff.Clear(path)", entry, StringComparison.Ordinal);
+        var clear = source.IndexOf("consume: true)", entry, StringComparison.Ordinal);
         var dispatch = source.IndexOf("ApplyUpdate(handoff.Pid", entry, StringComparison.Ordinal);
 
         Assert.True(entry >= 0);
         Assert.True(clear > entry && clear < dispatch);
         Assert.Contains("if (File.Exists(path))", source[clear..dispatch]);
+        // SYSTEM must never delete the hand-off by NAME: the folder is user-writable, so the
+        // name can be redirected. It is deleted through the handle that was validated.
+        Assert.DoesNotContain("UpdateTaskHandoff.Clear(", source[entry..dispatch]);
     }
 
     [Fact]
     public void Interactive_watchdog_owns_post_SYSTEM_update_relaunch()
     {
         var program = ReadSource("src/GlDrive/Program.cs");
-        Assert.Contains("update-complete-{targetPid}.signal", program);
+        Assert.Contains("UpdateWatchdogWait.CompletionPath(", program);
+        Assert.Contains("UpdateWatchdogWait.CompletionSignalled(completionPath, targetStartedUtc)", program);
         Assert.Contains("Update completed; relaunched GlDrive", program);
 
         var checker = ReadSource("src/GlDrive/Services/UpdateInstaller.cs");

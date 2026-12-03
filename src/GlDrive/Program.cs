@@ -194,9 +194,11 @@ public static class Program
         if (hwnd != IntPtr.Zero)
             ShowWindow(hwnd, 0); // SW_HIDE
 
+        DateTime? targetStartedUtc = null;
         try
         {
             using var proc = Process.GetProcessById(targetPid);
+            try { targetStartedUtc = proc.StartTime.ToUniversalTime(); } catch { }
             proc.WaitForExit();
         }
         catch (ArgumentException)
@@ -236,18 +238,21 @@ public static class Program
             // The elevated updater may run as SYSTEM in session 0, which cannot reliably launch
             // the desktop app back into this user's session. Wait for its explicit completion
             // signal, then relaunch from this original interactive-session watchdog.
-            var completionPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "GlDrive", $"update-complete-{targetPid}.signal");
+            // Written beneath the installation's protected recovery directory, which this
+            // process can read but not delete from; a signal older than the replaced process
+            // belongs to an earlier update and does not count.
+            var completionPath = UpdateWatchdogWait.CompletionPath(
+                Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), targetPid);
             // A slow disk (or AV scanning the new files) can stretch an install past 3 minutes;
             // relaunching then starts the app while files are mid-rename. Keep waiting while the
             // SYSTEM updater (another GlDrive process) is still alive, up to a hard cap.
             var waitStarted = DateTime.UtcNow;
             while (UpdateWatchdogWait.ShouldKeepWaiting(DateTime.UtcNow - waitStarted,
-                       File.Exists(completionPath), () => UpdateWatchdogWait.OtherGlDriveProcessAlive(targetPid)))
+                       UpdateWatchdogWait.CompletionSignalled(completionPath, targetStartedUtc),
+                       () => UpdateWatchdogWait.OtherGlDriveProcessAlive(targetPid)))
                 Thread.Sleep(500);
 
-            var completed = File.Exists(completionPath);
+            var completed = UpdateWatchdogWait.CompletionSignalled(completionPath, targetStartedUtc);
             try { File.Delete(completionPath); } catch { }
             try { File.Delete(updateMarker); } catch { }
 

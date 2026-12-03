@@ -36,7 +36,8 @@ public sealed class UpdaterExitStatusTests : IClassFixture<UpdaterExitHost>
         var dispatch = checker.IndexOf("ApplyUpdate(handoff.Pid", start, StringComparison.Ordinal);
         Assert.True(start >= 0 && dispatch > start);
         var beforeDispatch = checker[start..dispatch];
-        Assert.Equal(2, Regex.Matches(beforeDispatch, @"return 1;").Count);
+        // Unprotected installation, rejected hand-off, hand-off that could not be consumed.
+        Assert.Equal(3, Regex.Matches(beforeDispatch, @"return 1;").Count);
         Assert.DoesNotContain("return 0;", beforeDispatch);
     }
 

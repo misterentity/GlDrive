@@ -31,11 +31,29 @@ public sealed class UpdateProcessRunnerTests : IDisposable
             "param([string]$InstallDir)\n[Console]::Error.Write(('e' * 262144)); [Console]::Out.Write('registration-finished'); exit 0");
         var messages = new List<string>();
 
-        UpdateInstaller.TryRegisterUpdateTask(_root, messages.Add, TimeSpan.FromSeconds(15));
+        UpdateInstaller.TryRegisterUpdateTask(_root, messages.Add, TimeSpan.FromSeconds(15),
+            isProtectedInstall: _ => true);
 
         var result = Assert.Single(messages);
         Assert.StartsWith("Update task registration exit=0 registration-finished", result);
         Assert.EndsWith(new string('e', 262144), result);
+    }
+
+    [Fact]
+    public void An_unprotected_install_removes_the_tasks_instead_of_registering_them()
+    {
+        var ran = Path.Combine(_root, "script-ran.txt");
+        File.WriteAllText(Path.Combine(_root, "register-update-task.ps1"),
+            "param([string]$InstallDir)\n[IO.File]::WriteAllText((Join-Path $InstallDir 'script-ran.txt'), 'x')");
+        var messages = new List<string>();
+        var removed = new List<string>();
+
+        UpdateInstaller.TryRegisterUpdateTask(_root, messages.Add, TimeSpan.FromSeconds(15),
+            isProtectedInstall: _ => false, removeTask: removed.Add);
+
+        Assert.False(File.Exists(ran), "the registration script must not run for an unprotected install");
+        Assert.Equal([UpdateTaskHandoff.TaskName, UpdateTaskHandoff.CleanupTaskName], removed);
+        Assert.Contains("not protected", Assert.Single(messages));
     }
 
     [Fact]
@@ -48,7 +66,8 @@ public sealed class UpdateProcessRunnerTests : IDisposable
         var timer = Stopwatch.StartNew();
         try
         {
-            UpdateInstaller.TryRegisterUpdateTask(_root, messages.Add, TimeSpan.FromSeconds(5));
+            UpdateInstaller.TryRegisterUpdateTask(_root, messages.Add, TimeSpan.FromSeconds(5),
+                isProtectedInstall: _ => true);
 
             Assert.Equal("Update task registration timed out", Assert.Single(messages));
             Assert.True(timer.Elapsed < TimeSpan.FromSeconds(12), $"Timeout took {timer.Elapsed}");

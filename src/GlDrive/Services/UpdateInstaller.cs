@@ -30,10 +30,45 @@ public static class UpdateInstaller
     internal static void TryRegisterUpdateTask(string installDir, Action<string> log)
         => TryRegisterUpdateTask(installDir, log, TimeSpan.FromSeconds(60));
 
-    internal static void TryRegisterUpdateTask(string installDir, Action<string> log, TimeSpan timeout)
+    /// <summary>
+    /// A SYSTEM task whose action lives where unprivileged users can write is a standing
+    /// privilege escalation: whoever replaces the executable runs as SYSTEM on the next update.
+    /// </summary>
+    internal static bool ShouldRegisterUpdateTasks(bool installDirProtected, bool executableProtected) =>
+        installDirProtected && executableProtected;
+
+    internal static bool IsProtectedInstall(string installDir) => ShouldRegisterUpdateTasks(
+        UpdateInstallationTrust.IsProtected(installDir),
+        UpdateInstallationTrust.IsProtected(Path.Combine(installDir, "GlDrive.exe")));
+
+    private static void RemoveScheduledTask(string taskName)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "schtasks.exe",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in new[] { "/delete", "/f", "/tn", taskName }) psi.ArgumentList.Add(argument);
+        UpdateProcessRunner.Run(psi, TimeSpan.FromSeconds(30));
+    }
+
+    internal static void TryRegisterUpdateTask(string installDir, Action<string> log, TimeSpan timeout,
+        Func<string, bool>? isProtectedInstall = null, Action<string>? removeTask = null)
     {
         try
         {
+            if (!(isProtectedInstall ?? IsProtectedInstall)(installDir))
+            {
+                log($"Update tasks not registered: {installDir} is not protected from unprivileged writes. " +
+                    "Removing any existing tasks; updates will ask for elevation.");
+                foreach (var task in new[] { UpdateTaskHandoff.TaskName, UpdateTaskHandoff.CleanupTaskName })
+                    (removeTask ?? RemoveScheduledTask)(task);
+                return;
+            }
+
             var script = Path.Combine(installDir, "register-update-task.ps1");
             if (!File.Exists(script))
             {
@@ -80,24 +115,26 @@ public static class UpdateInstaller
     /// </summary>
     public static int ApplyUpdateFromTask()
     {
-        var path = UpdateTaskHandoff.DefaultPath;
-        var taskLogPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "GlDrive", "update-task.log");
-        void TaskLog(string message)
+        var installDir = UpdateSecurePaths.OwnDirectory;
+        // Any authenticated user can start this task. Until this executable is known to live
+        // where they cannot write, it must not read, log or delete anything on their behalf.
+        if (!IsProtectedInstall(installDir))
         {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(taskLogPath)!);
-                File.AppendAllText(taskLogPath,
-                    $"[{DateTime.UtcNow:O}] {message}{Environment.NewLine}");
-            }
-            catch { }
+            Log.Warning("Update task refused: {InstallDir} is not protected from unprivileged writes", installDir);
+            return 1;
         }
 
+        var path = UpdateTaskHandoff.DefaultPath;
+        void TaskLog(string message) =>
+            UpdateSecurePaths.AppendLog(installDir, UpdateSecurePaths.TaskLog, message);
+
         TaskLog("SYSTEM updater entry point started");
+        // ApplyUpdate intentionally terminates this process after success OR rollback, so code
+        // after the call (including a finally block) can never consume the request. It is
+        // deleted through the validated handle before dispatch to prevent a stale/replayable
+        // SYSTEM handoff.
         var handoff = UpdateTaskHandoff.TryRead(path, DateTime.UtcNow,
-            reason => TaskLog($"Rejected handoff: {reason}"));
+            reason => TaskLog($"Rejected handoff: {reason}"), consume: true);
         if (handoff is null)
         {
             Log.Warning("Update task ran with no valid pending hand-off at {Path} — nothing to do", path);
@@ -105,15 +142,9 @@ public static class UpdateInstaller
         }
 
         TaskLog($"Accepted handoff for {handoff.Tag}");
-        var installDir = Path.GetFullPath(AppContext.BaseDirectory)
-            .TrimEnd(Path.DirectorySeparatorChar);
         Log.Information("Update task applying {Tag} from {PackageDir} to {InstallDir}",
             handoff.Tag, handoff.PackageDir, installDir);
 
-        // ApplyUpdate intentionally terminates this process after success OR rollback, so code
-        // after the call (including a finally block) can never consume the request. Delete it
-        // before dispatch to prevent a stale/replayable SYSTEM handoff.
-        UpdateTaskHandoff.Clear(path);
         if (File.Exists(path))
         {
             TaskLog($"Could not consume handoff for {handoff.Tag}; refusing dispatch");
@@ -289,21 +320,33 @@ public static class UpdateInstaller
         }
     }
 
-    internal static string UpdateInstallLogPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "GlDrive", "update-install.log");
-
-    internal static void WriteUpdateLog(string message, string tempLogPath, string sharedLogPath)
+    /// <summary>Where the updater that replaces this installation writes its log.</summary>
+    internal static string UpdateInstallLogPath
     {
-        var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}";
-        foreach (var path in new[] { tempLogPath, sharedLogPath })
+        get
         {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.AppendAllText(path, line);
-            }
-            catch { } // One inaccessible sink must not suppress the other or fail the update.
+            var ownDir = UpdateSecurePaths.OwnDirectory;
+            return UpdateSecurePaths.LogPath(ownDir, UpdateInstallationTrust.IsProtected(ownDir),
+                UpdateSecurePaths.InstallLog, Path.GetTempPath());
+        }
+    }
+
+    /// <summary>
+    /// Only the application installed at <paramref name="installedExePath"/> may be terminated.
+    /// The process ID arrives in the hand-off, which any user can write; without this check the
+    /// SYSTEM task would kill whatever process it named.
+    /// </summary>
+    internal static bool IsInstalledApplication(string? mainModulePath, string installedExePath)
+    {
+        if (string.IsNullOrWhiteSpace(mainModulePath)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(mainModulePath), Path.GetFullPath(installedExePath),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -329,11 +372,23 @@ public static class UpdateInstaller
     public static void ApplyUpdate(int pid, string extractDir, string installDir,
         bool viaScheduledTask = false)
     {
-        var logPath = Path.Combine(Path.GetTempPath(), "gldrive-update.log");
-        var sharedLogPath = UpdateInstallLogPath;
-        void LogUpdate(string msg) => WriteUpdateLog(msg, logPath, sharedLogPath);
+        // Log and signal locations derive from where THIS executable lives, never from the
+        // caller-supplied arguments, which are still unvalidated here.
+        var ownDir = UpdateSecurePaths.OwnDirectory;
+        void LogUpdate(string msg) => UpdateSecurePaths.AppendLog(ownDir, UpdateSecurePaths.InstallLog, msg);
+        var signalDir = ownDir;
+        void SignalUpdateCompletion(int signalPid)
+        {
+            try
+            {
+                UpdateSecurePaths.EnsurePrivilegedDirectory(signalDir, UpdateInstallationTrust.IsProtected(signalDir));
+                File.WriteAllText(UpdateWatchdogWait.CompletionPath(signalDir, signalPid), DateTime.UtcNow.ToString("O"));
+            }
+            catch { }
+        }
         var backups = new List<(string Original, string Backup)>();
         var copiedDestinations = new List<string>();
+        string? protectedStaging = null;
         string? validatedInstallDir = null;
         FileStream? recoveryMutation = null;
         var anotherMutationMayOwnRelaunch = false;
@@ -393,7 +448,12 @@ public static class UpdateInstaller
             {
                 LogUpdate("Legacy extracted updater handoff accepted; sealing staged file manifest");
                 UpdateMarkerHmac.WriteAuthorization(authorizationPath, pid, fullExtract, fullInstall);
+                // That watchdog runs from the installation, not from this staging folder.
+                signalDir = fullInstall;
             }
+            var installProtected = UpdateInstallationTrust.IsProtected(installDir);
+            // A signal left by an earlier update that happened to replace the same process ID.
+            try { File.Delete(UpdateWatchdogWait.CompletionPath(signalDir, pid)); } catch { }
 
             if (RequiresUpdateAuthorization(viaScheduledTask) &&
                 !UpdateMarkerHmac.IsValidAuthorization(authorizationPath, pid, fullExtract, fullInstall))
@@ -416,12 +476,31 @@ public static class UpdateInstaller
             // Wait for the original process to exit (up to 60s)
             try
             {
-                var proc = Process.GetProcessById(pid);
-                LogUpdate($"Waiting for PID {pid} to exit...");
-                if (!proc.WaitForExit(60_000))
+                using var proc = Process.GetProcessById(pid);
+                string? module = null;
+                var moduleReadable = true;
+                try { module = proc.MainModule?.FileName; }
+                catch { moduleReadable = false; }
+
+                if (IsInstalledApplication(module, Path.Combine(fullInstall, "GlDrive.exe")))
                 {
-                    LogUpdate($"PID {pid} did not exit in 60s — killing it");
-                    try { proc.Kill(); proc.WaitForExit(5000); } catch { }
+                    LogUpdate($"Waiting for PID {pid} to exit...");
+                    if (!proc.WaitForExit(60_000))
+                    {
+                        LogUpdate($"PID {pid} did not exit in 60s — killing it");
+                        try { proc.Kill(); proc.WaitForExit(5000); } catch { }
+                    }
+                }
+                else if (!moduleReadable)
+                {
+                    // Typically the application in the last moments of its own exit. Waiting is
+                    // harmless; terminating a process that could not be identified is not.
+                    LogUpdate($"PID {pid} could not be identified — waiting for it without terminating it");
+                    proc.WaitForExit(60_000);
+                }
+                else
+                {
+                    LogUpdate($"PID {pid} is not the installed GlDrive ({module}) — not waiting for or terminating it");
                 }
             }
             catch (ArgumentException)
@@ -462,17 +541,25 @@ public static class UpdateInstaller
             // with "ZLibException: The underlying compression routine could not be loaded
             // correctly" and fell into an endless fail -> rollback -> relaunch -> retry loop.
             // Extracting first means nothing after the rename needs anything but File.Copy.
+            //
+            // For a protected install the staging folder is created fresh beneath the
+            // installation's recovery directory, writable by SYSTEM and Administrators only.
+            // Staging inside the caller's package directory let any process running as that user
+            // swap or add a file between extraction and the copy below, and have it installed —
+            // and later executed — with this process's privileges.
             string? stagedDir = null;
             if (!legacyExtractedHandoff)
             {
-                stagedDir = Path.Combine(fullExtract, "staged");
+                stagedDir = UpdateSecurePaths.CreateStagingDirectory(fullInstall, fullExtract, installProtected);
+                if (installProtected) protectedStaging = stagedDir;
                 var stagedCount = ExtractVerifiedArchiveToDirectory(verifiedZip!, stagedDir);
                 verifiedZip = null; // ExtractVerifiedArchiveToDirectory disposes the stream
+                if (installProtected) UpdateSecurePaths.RequireNoLinks(stagedDir);
                 LogUpdate($"Extracted {stagedCount} files from verified archive to staging");
             }
 
             // Rename existing files to .old
-            if (UpdateInstallationTrust.IsProtected(installDir))
+            if (installProtected)
             {
                 try { recoveryMutation = UpdateProbation.ForInstalledRoot(installDir).AcquireMutationLock(); }
                 catch (IOException error) when ((error.HResult & 0xffff) is 32 or 33)
@@ -538,7 +625,11 @@ public static class UpdateInstaller
 
             // Clean up
             LogUpdate("Cleaning up update package");
-            try { Directory.Delete(extractDir, true); } catch { }
+            // A recursive delete inside a directory the caller controls can be steered onto other
+            // files with a junction. For a protected install only the protected staging folder
+            // is removed here; the application sweeps its own package directories.
+            if (protectedStaging != null) UpdateSecurePaths.TryDeleteStaging(protectedStaging);
+            else try { Directory.Delete(extractDir, true); } catch { }
 
             // Launch the updated app
             var newExe = Path.Combine(installDir, "GlDrive.exe");
@@ -580,6 +671,7 @@ public static class UpdateInstaller
             LogUpdate($"Update FAILED: {ex}");
             LogUpdate("Rolling back partial update");
             RollBackUpdateFiles(copiedDestinations, backups, LogUpdate);
+            if (protectedStaging != null) UpdateSecurePaths.TryDeleteStaging(protectedStaging);
 
             var appData = GlDrive.Util.AppDataPaths.Root;
             try { File.Delete(Path.Combine(appData, ".updating")); } catch { }
@@ -630,20 +722,8 @@ public static class UpdateInstaller
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
-    internal static string UpdateCompletionPath(int pid) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "GlDrive", $"update-complete-{pid}.signal");
-
-    private static void SignalUpdateCompletion(int pid)
-    {
-        try
-        {
-            var path = UpdateCompletionPath(pid);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, DateTime.UtcNow.ToString("O"));
-        }
-        catch { }
-    }
+    internal static string UpdateCompletionPath(int pid) =>
+        UpdateWatchdogWait.CompletionPath(UpdateSecurePaths.OwnDirectory, pid);
 
     internal static bool IsLegacyExtractedHandoff(
         string callerExePath, string extractDir, string installDir)
@@ -712,21 +792,20 @@ public static class UpdateInstaller
         // Preserve every rollback file until that window closes, then retry while Windows
         // releases the updater's mapped runtime DLLs (34 were still locked on the first live
         // v3.10.103 cleanup pass and all disappeared as soon as the updater exited).
+        var installDir = UpdateSecurePaths.OwnDirectory;
+        if (!IsProtectedInstall(installDir))
+        {
+            Log.Warning("Update cleanup task refused: {InstallDir} is not protected from unprivileged writes", installDir);
+            return 1;
+        }
+
         var result = UpdateProbation.InstalledStore().CleanupWithRetry(
             initialDelay: TimeSpan.FromSeconds(10),
             retryWindow: TimeSpan.FromSeconds(30),
             retryDelay: TimeSpan.FromSeconds(1));
-        var logPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "GlDrive", "update-cleanup.log");
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-            File.AppendAllText(logPath,
-                $"[{DateTime.UtcNow:O}] root={Path.GetFullPath(AppContext.BaseDirectory)} " +
-                $"deleted={result.Deleted} retained={result.Retained}{Environment.NewLine}");
-        }
-        catch { }
+        UpdateSecurePaths.PruneStale(UpdateSecurePaths.PrivilegedDirectory(installDir), DateTime.UtcNow);
+        UpdateSecurePaths.AppendLog(installDir, UpdateSecurePaths.CleanupLog,
+            $"root={Path.GetFullPath(AppContext.BaseDirectory)} deleted={result.Deleted} retained={result.Retained}");
 
         // Retention is expected during probation and is not a task failure.
         return 0;

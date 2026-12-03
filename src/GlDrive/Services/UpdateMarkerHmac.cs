@@ -6,9 +6,11 @@ using Serilog;
 namespace GlDrive.Services;
 
 /// <summary>
-/// Writes and validates HMAC-SHA256-protected .updating marker files so the watchdog
-/// can reject forged or replayed markers written by unprivileged user-context processes.
-/// Key material is persisted via DPAPI (CurrentUser scope) in a companion .updating-key file.
+/// Writes and validates HMAC-SHA256-protected .updating marker files so the watchdog can reject
+/// stale, replayed or corrupted markers, and markers written by another Windows account or by
+/// tampering with the profile offline. Key material is persisted via DPAPI (CurrentUser scope) in
+/// a companion .updating-key file, so this is NOT a defence against a process running as the
+/// same user: it can unprotect the key and mint a valid marker.
 /// </summary>
 public static class UpdateMarkerHmac
 {

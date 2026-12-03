@@ -118,29 +118,45 @@ public sealed class UpdateBackupTests : IDisposable
     }
 
     [Fact]
-    public void Install_log_is_mirrored_to_both_paths()
+    public void Install_log_lines_are_appended_and_the_directory_is_created()
     {
-        var temp = Path.Combine(_root, "temp", "gldrive-update.log");
-        var shared = Path.Combine(_root, "shared", "update-install.log");
+        var log = Path.Combine(_root, ".update-recovery", "update-install.log");
 
-        UpdateInstaller.WriteUpdateLog("Update FAILED: diagnostic detail", temp, shared);
+        UpdateSecurePaths.AppendLine(log, "Update FAILED: diagnostic detail");
+        UpdateSecurePaths.AppendLine(log, "Rolling back partial update");
 
-        Assert.Equal(File.ReadAllText(temp), File.ReadAllText(shared));
-        Assert.Contains("Update FAILED: diagnostic detail", File.ReadAllText(shared));
+        var lines = File.ReadAllLines(log);
+        Assert.Equal(2, lines.Length);
+        Assert.EndsWith("Update FAILED: diagnostic detail", lines[0]);
+        Assert.EndsWith("Rolling back partial update", lines[1]);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void An_unwritable_log_sink_does_not_suppress_the_other(bool tempUnavailable)
+    [Fact]
+    public void An_unwritable_log_never_fails_the_update()
     {
-        var blocked = Directory.CreateDirectory(Path.Combine(_root, "directory-not-file")).FullName;
-        var available = Path.Combine(_root, "available.log");
+        // Unprotected test root: the line goes to the temp directory, or nowhere. Either way
+        // the caller must not see an exception.
+        var exception = Record.Exception(() =>
+            UpdateSecurePaths.AppendLog(Path.Combine(_root, "missing", "install"), "update-test-only.log", "detail"));
+        Assert.Null(exception);
+        File.Delete(Path.Combine(Path.GetTempPath(), "gldrive-update-test-only.log"));
+    }
 
-        UpdateInstaller.WriteUpdateLog("rollback detail",
-            tempUnavailable ? blocked : available, tempUnavailable ? available : blocked);
+    [Fact]
+    public void Staging_and_logs_in_the_recovery_directory_are_never_backed_up_as_installed_files()
+    {
+        var staging = UpdateSecurePaths.StagingDirectory(_root, Path.Combine(_root, "pkg"), true, Guid.NewGuid());
+        Directory.CreateDirectory(staging);
+        File.WriteAllText(Path.Combine(staging, "GlDrive.dll"), "new build, not yet installed");
+        File.WriteAllText(Path.Combine(UpdateSecurePaths.PrivilegedDirectory(_root), "update-install.log"), "log");
+        File.WriteAllText(Path.Combine(_root, "GlDrive.dll"), "installed");
+        var backups = new List<(string Original, string Backup)>();
 
-        Assert.Contains("rollback detail", File.ReadAllText(available));
+        Assert.Equal(1, UpdateInstaller.BackUpInstalledFiles(_root, backups));
+
+        Assert.Equal(Path.Combine(_root, "GlDrive.dll"), Assert.Single(backups).Original);
+        Assert.True(File.Exists(Path.Combine(staging, "GlDrive.dll")));
+        Assert.True(UpdateProbation.IsMetadataPath(_root, staging));
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
