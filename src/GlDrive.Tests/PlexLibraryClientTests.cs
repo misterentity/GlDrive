@@ -38,7 +38,7 @@ public sealed class PlexLibraryClientTests
             }));
         });
         using var client = Client(handler);
-        var rows = await client.GetLibraryItemsAsync("http://plex.example.test:32400",
+        var rows = await client.GetLibraryItemsAsync("http://10.0.0.5:32400",
             new PlexLibrary { Key = "2", Type = "show" }, CancellationToken.None);
 
         Assert.Equal(2, handler.Count);
@@ -267,6 +267,19 @@ public sealed class PlexLibraryClientTests
         var section = Assert.Single(await client.GetLibrarySectionsAsync("https://plex.example.test", CancellationToken.None));
         Assert.Equal("/media/movies", Assert.Single(section.Roots));
         await Assert.ThrowsAsync<PlexException>(() => client.GetLibrarySectionsAsync("https://plex.example.test", CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("http://203.0.113.5:32400")]
+    [InlineData("http://plex.example.test:32400")]
+    public async Task The_token_is_never_sent_over_plain_http_to_a_public_or_named_host(string serverUri)
+    {
+        var handler = new Handler((_, _, _) => Task.FromResult(Sections("/media")));
+        using var client = Client(handler);
+
+        await Assert.ThrowsAsync<PlexException>(() => client.GetLibrarySectionsAsync(serverUri, CancellationToken.None));
+
+        Assert.Equal(0, handler.Count);
     }
 
     private static PlexClient Client(HttpMessageHandler handler) => new("synthetic-client", "GlDrive", "test", "synthetic-token", handler);
