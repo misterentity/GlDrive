@@ -24,7 +24,7 @@ public sealed class AgentMemo
         {
             var dir = Path.GetDirectoryName(_path)!;
             Directory.CreateDirectory(dir);
-            File.WriteAllText(_path, content ?? "");
+            GlDrive.Util.SecureFile.WriteAllTextRestricted(_path, content ?? "");
         }
         catch (Exception ex) { Log.Warning(ex, "AgentMemo save failed"); }
     }

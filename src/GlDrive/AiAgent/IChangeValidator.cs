@@ -1,6 +1,13 @@
 namespace GlDrive.AiAgent;
 
-public sealed record ValidationResult(bool Ok, string? RejectionReason, Action<GlDrive.Config.AppConfig>? Mutate);
+public sealed record ValidationResult(bool Ok, string? RejectionReason, Action<GlDrive.Config.AppConfig>? Mutate)
+{
+    /// <summary>
+    /// Valid, but applies unattended only when the local replay shows it matches nothing new.
+    /// Without that proof the Applier records it as <see cref="PendingApproval.Reason"/>.
+    /// </summary>
+    public bool NeedsApprovalUnlessNarrowing { get; init; }
+}
 
 public interface IChangeValidator
 {

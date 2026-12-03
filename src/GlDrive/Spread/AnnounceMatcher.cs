@@ -32,12 +32,24 @@ internal sealed class AnnounceMatcher
         foreach (var rule in _rules.Where(r => r.Enabled && !string.IsNullOrEmpty(r.Pattern)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                _compiled[rule.Channel + "|" + rule.Pattern] = new Regex(rule.Pattern,
-                    RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(200));
-            }
+            try { _compiled[rule.Channel + "|" + rule.Pattern] = Compile(rule.Pattern); }
             catch (ArgumentException) { _invalidPatterns.Add(rule.Pattern); }
+        }
+    }
+
+    // Linear-time matching wherever the pattern allows it: these run on the IRC dispatch path for
+    // every channel line. Lookarounds, backreferences and atomic groups are not supported by that
+    // engine (nor are very large automata), and keep the backtracking engine with its timeout.
+    internal static Regex Compile(string pattern)
+    {
+        try
+        {
+            return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
+                TimeSpan.FromMilliseconds(200));
+        }
+        catch (NotSupportedException)
+        {
+            return new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(200));
         }
     }
 

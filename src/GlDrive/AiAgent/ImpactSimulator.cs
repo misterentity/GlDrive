@@ -7,8 +7,9 @@ using GlDrive.Spread;
 
 namespace GlDrive.AiAgent;
 
+/// <param name="Widened">Samples the change newly lets through (new announce match, deny turned allow).</param>
 public sealed record ImpactSummary(int Samples, int Changed, int Lost, int Implausible,
-    bool CompleteEvidence, string? RejectionReason);
+    bool CompleteEvidence, string? RejectionReason, int Widened = 0);
 public sealed record ReplayRelease(string ServerId, string Section, string Release, string Source, bool Protected);
 public sealed record ReplayMessage(string ServerId, string Channel, string Nick, string Text);
 public sealed record ReplayEvidence(IReadOnlyList<ReplayRelease> Releases, IReadOnlyList<ReplayMessage> Messages,
@@ -44,6 +45,7 @@ public static class ImpactSimulator
             .DistinctBy(r => (r.Section, r.Release, r.Source)).ToArray();
         var changed = 0;
         var lost = 0;
+        var widened = 0;
         var evaluator = new SkiplistEvaluator();
         foreach (var sample in samples)
         {
@@ -71,11 +73,13 @@ public static class ImpactSimulator
             var routeChanged = change.Category == AgentCategories.SectionMapping
                 && (oldRoute?.RemoteSection != newRoute?.RemoteSection || oldRoute?.Path != newRoute?.Path);
             if (oldAllow != newAllow || routeChanged) changed++;
+            if (!oldAllow && newAllow) widened++;
             if (sample.Protected && oldAllow && !newAllow) lost++;
             if (routeChanged && oldRoute != null && newRoute == null) lost++;
         }
         return new(samples.Length, changed, lost, 0, true,
-            samples.Length == 0 ? "impact-no-samples" : lost > 0 ? "impact-destructive" : changed == 0 ? "impact-no-effect" : null);
+            samples.Length == 0 ? "impact-no-samples" : lost > 0 ? "impact-destructive" : changed == 0 ? "impact-no-effect" : null,
+            widened);
     }
 
     private sealed record Route(string RemoteSection, string Path, IReadOnlyList<SkiplistRule> TagRules);
@@ -150,7 +154,8 @@ public static class ImpactSimulator
             : lost > 0 ? "impact-destructive" : implausible > 0 ? "impact-too-broad"
             : unverified.Count > gained.Count ? "impact-unverified-announces"
             : changed == 0 ? "impact-no-effect"
-            : gained.Count + unverified.Count > 0 && gained.Count < 3 ? "impact-insufficient-new-matches" : null);
+            : gained.Count + unverified.Count > 0 && gained.Count < 3 ? "impact-insufficient-new-matches" : null,
+            gained.Count + unverified.Count);
     }
 
     public static ReplayEvidence Read(string appDataRoot, AppConfig config, DateTime? nowUtc = null,

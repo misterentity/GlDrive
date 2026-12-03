@@ -34,7 +34,7 @@ public sealed class ErrorReportValidator : IChangeValidator
         {
             var filename = $"{DateTime.Now:yyyyMMdd}-{Sanitize(sig)}.md";
             var path = Path.Combine(issuesDirLocal, filename);
-            File.WriteAllText(path, content);
+            GlDrive.Util.SecureFile.WriteAllTextRestricted(path, content);
         });
     }
 
