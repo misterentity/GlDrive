@@ -100,6 +100,20 @@ Download the latest .msi from https://github.com/winfsp/winfsp/releases
 and save it as: $WinFspMsi
 The installer will still build but WinFsp won't be bundled.
 "@
+} else {
+    # The MSI is installed elevated on the user's machine, so only the reviewed file ships.
+    # release.ps1 checks the same pin; this covers a direct build. Update both when upgrading WinFsp.
+    $WinFspSha256 = '073A70E00F77423E34BED98B86E600DEF93393BA5822204FAC57A29324DB9F7A'
+    $ActualSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $WinFspMsi).Hash
+    if ($ActualSha256 -ne $WinFspSha256) {
+        Write-Error @"
+WinFsp MSI does not match the pinned SHA-256: $WinFspMsi
+  expected $WinFspSha256
+  actual   $ActualSha256
+Refusing to bundle it. Restore the committed file, or review the new MSI and update the pin in build.ps1 and release.ps1.
+"@
+        exit 1
+    }
 }
 
 # --- Step 3: Build installer ---
