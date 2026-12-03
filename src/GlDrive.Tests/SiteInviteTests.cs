@@ -91,6 +91,44 @@ public sealed class SiteInviteTests : IDisposable
         Assert.Equal(("#b", "K2", FishMode.ECB), Assert.Single(draft.FishKeys));
     }
 
+    [Theory]
+    [InlineData("irc: irc.example.net:6667", true, false)]
+    [InlineData("irc: irc.example.net 6667", true, false)]
+    [InlineData("irc: irc.example.net:+6697", true, false)]
+    [InlineData("irc: irc.example.net:7000 (SSL)", true, false)]
+    [InlineData("irc: irc.example.net:6667 (plaintext)", false, true)]
+    [InlineData("irc: irc.example.net:6667 no ssl", false, true)]
+    [InlineData("irc: irc.example.net:6667 non-SSL", false, true)]
+    [InlineData("irc: irc.example.net:6667 plain", false, true)]
+    [InlineData("irc: irc.example.net:6697 without TLS", false, true)]
+    public void Draft_irc_uses_tls_unless_the_reply_explicitly_says_plaintext(string line, bool tls, bool warned)
+    {
+        var info = SiteInviteParser.Parse(["bnc: 10.0.0.5:31337", line, "#chan1"]);
+        var draft = SiteInviteServer.Build(info, null, "user0", "user1");
+        Assert.Equal(tls, draft.Server.Irc.UseTls);
+        Assert.Equal(warned, draft.Notes.Any(n => n.StartsWith("WARNING") && n.Contains("TLS is OFF")));
+    }
+
+    [Fact]
+    public void Draft_says_when_tls_was_assumed_and_stays_quiet_when_it_was_stated()
+    {
+        static SiteInviteServerDraft Draft(string line) =>
+            SiteInviteServer.Build(SiteInviteParser.Parse(["bnc: 10.0.0.5:31337", line]), null, "user0", "user1");
+        Assert.Contains(Draft("irc: irc.example.net:6667").Notes, n => n.Contains("did not say whether IRC port 6667 uses TLS"));
+        Assert.DoesNotContain(Draft("irc: irc.example.net:+6697").Notes, n => n.Contains("TLS"));
+    }
+
+    [Fact]
+    public void Shared_plaintext_server_info_round_trips_as_explicit_plaintext()
+    {
+        var server = new ServerConfig { Name = "sitea" };
+        server.Irc.Host = "irc.example.net";
+        server.Irc.Port = 6667;
+        server.Irc.UseTls = false;
+        var lines = ServerInfoShare.BuildLines(server, new ServerInfoShareOptions(), new ServerInfoSecrets(null, null, null));
+        Assert.True(SiteInviteParser.Parse(lines).IrcPlaintext);
+    }
+
     [Fact]
     public void New_servers_are_not_mounted_as_drives_by_default() => Assert.False(new ServerConfig().Mount.MountDrive);
 

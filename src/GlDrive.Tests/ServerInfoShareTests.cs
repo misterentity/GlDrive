@@ -80,7 +80,7 @@ public class ServerInfoShareTests
         var lines = ServerInfoShare.BuildLines(site, new ServerInfoShareOptions { Channels = false, FtpLogin = true },
             new ServerInfoSecrets(null, null, null));
 
-        Assert.Equal(["[siteb]", "BNC: bnc.example.net:31337", "Login: dave", "IRC: irc.example.net:7000"], lines);
+        Assert.Equal(["[siteb]", "BNC: bnc.example.net:31337", "Login: dave", "IRC: irc.example.net:7000 (plaintext)"], lines);
     }
 
     [Fact]

@@ -40,8 +40,15 @@ public static class SiteInviteServer
             server.Irc.Enabled = true;
             server.Irc.AutoConnect = true;
             server.Irc.Host = info.IrcHost!;
-            server.Irc.Port = info.IrcPort ?? (info.IrcTls ? 6697 : 6667);
-            server.Irc.UseTls = info.IrcTls;
+            // What a siteop typed must not switch TLS off by omission: only an explicit
+            // "plaintext" does, and then the draft says so before anything is saved.
+            server.Irc.UseTls = !info.IrcPlaintext;
+            server.Irc.Port = info.IrcPort ?? (server.Irc.UseTls ? 6697 : 6667);
+            if (info.IrcPlaintext)
+                notes.Add($"WARNING: {fromNick}'s reply says IRC is plaintext, so TLS is OFF for this server. Your nick, IRC " +
+                          "password and channel keys would cross the network unencrypted. Ask for a TLS port, or turn TLS on in the next window.");
+            else if (!info.IrcTls)
+                notes.Add($"The reply did not say whether IRC port {server.Irc.Port} uses TLS. TLS is on; if IRC cannot connect, ask {fromNick} for the TLS port.");
             server.Irc.Nick = !string.IsNullOrWhiteSpace(ircNick) ? ircNick! : username;
             if (!string.IsNullOrWhiteSpace(info.InviteBot)) server.Irc.InviteNick = info.InviteBot!;
             foreach (var channel in info.Channels)
