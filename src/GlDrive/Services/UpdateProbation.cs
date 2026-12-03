@@ -58,7 +58,7 @@ internal static class UpdateProbation
             relative.StartsWith(MetadataDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void CreateTrustedDirectory(string path)
+    internal static void CreateTrustedDirectory(string path)
     {
         if (Directory.Exists(path))
         {

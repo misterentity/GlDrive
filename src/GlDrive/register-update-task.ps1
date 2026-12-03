@@ -46,6 +46,24 @@ try {
         exit 0
     }
 
+    # A SYSTEM task whose executable sits where ordinary users can write hands SYSTEM to whoever
+    # replaces it. The application makes the full ownership/ACL decision before calling this
+    # script; this location check also covers the installer and builds that predate that check.
+    $resolvedDir = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+    $underProgramFiles = $false
+    foreach ($anchor in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)) {
+        if ($anchor -and $resolvedDir.StartsWith($anchor.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $underProgramFiles = $true
+        }
+    }
+    if (-not $underProgramFiles) {
+        foreach ($name in @($TaskName, $CleanupTaskName)) {
+            Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        Write-Warning "$resolvedDir is not under Program Files - update tasks removed; updates will ask for elevation."
+        exit 0
+    }
+
     # ServiceAccount logon for SYSTEM; Highest so it can write into Program Files.
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' `
         -LogonType ServiceAccount -RunLevel Highest
@@ -85,6 +103,61 @@ try {
         -Description 'Applies verified GlDrive updates without an interactive elevation prompt.'
     Register-FixedTask -Name $CleanupTaskName -Argument '--cleanup-old-updates' `
         -Description 'Removes GlDrive updater rollback files after the updated application starts.'
+
+    # Hand-off folder. Earlier installers granted Users modify on all of %ProgramData%\GlDrive and
+    # the SYSTEM updater wrote its logs and signals there, so a junction planted by any user
+    # redirected those writes. The updater now writes only beneath the install directory; this
+    # resets the old grant and leaves handoff\ as the one folder users can write. Best-effort: if
+    # it fails the application creates handoff\ itself or falls back to the elevation prompt.
+    try {
+        $root = Join-Path $env:ProgramData 'GlDrive'
+        $handoff = Join-Path $root 'handoff'
+        $reparse = [System.IO.FileAttributes]::ReparsePoint
+        function Test-Link([string]$Path) {
+            return (Test-Path -LiteralPath $Path) -and
+                (([System.IO.File]::GetAttributes($Path) -band $reparse) -ne 0)
+        }
+
+        # Removes a link itself, never what it points at. Windows PowerShell's own recursive
+        # deletes either follow a junction or fail on one.
+        function Remove-TreeWithoutFollowing([string]$Path) {
+            foreach ($entry in [System.IO.Directory]::GetFileSystemEntries($Path)) {
+                $attributes = [System.IO.File]::GetAttributes($entry)
+                if (($attributes -band [System.IO.FileAttributes]::Directory) -eq 0) {
+                    [System.IO.File]::SetAttributes($entry, [System.IO.FileAttributes]::Normal)
+                    [System.IO.File]::Delete($entry)
+                }
+                elseif (($attributes -band $reparse) -ne 0) { [System.IO.Directory]::Delete($entry) }
+                else { Remove-TreeWithoutFollowing $entry }
+            }
+            [System.IO.Directory]::Delete($Path)
+        }
+
+        if (Test-Link $root) { [System.IO.Directory]::Delete($root) }
+        if (-not (Test-Path -LiteralPath $root)) { New-Item -ItemType Directory -Path $root | Out-Null }
+
+        # Root first. Once users cannot create entries in it, nothing beneath it can be swapped
+        # for a link while the steps below run.
+        #   S-1-5-18 = SYSTEM, S-1-5-32-544 = Administrators, S-1-5-32-545 = Users
+        & icacls.exe $root /setowner '*S-1-5-32-544' /Q | Out-Null
+        & icacls.exe $root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' `
+            '*S-1-5-32-545:(OI)(CI)RX' /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on $root (exit $LASTEXITCODE)" }
+        if (Test-Link $root) { throw "$root became a link while it was being secured" }
+
+        # Recreated rather than re-permissioned: an existing folder may be user-owned or a link,
+        # and changing permissions through either would apply them somewhere else.
+        if (Test-Link $handoff) { [System.IO.Directory]::Delete($handoff) }
+        elseif (Test-Path -LiteralPath $handoff -PathType Container) { Remove-TreeWithoutFollowing $handoff }
+        elseif (Test-Path -LiteralPath $handoff) { [System.IO.File]::Delete($handoff) }
+        New-Item -ItemType Directory -Path $handoff | Out-Null
+        & icacls.exe $handoff /grant:r '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on $handoff (exit $LASTEXITCODE)" }
+        Write-Output "Prepared update hand-off folder $handoff"
+    }
+    catch {
+        Write-Warning "Could not prepare the update hand-off folder: $($_.Exception.Message)"
+    }
 
     exit 0
 }

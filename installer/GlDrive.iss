@@ -35,10 +35,15 @@ Name: "autostart"; Description: "Start GlDrive automatically when Windows starts
 
 [Dirs]
 ; The SYSTEM update task cannot resolve the interactive user's %AppData%, so the hand-off
-; record lives here. users-modify lets the non-elevated app write it. This is untrusted input
-; to an elevated process by design: it carries no install destination and no code, and the
+; record lives in handoff\. users-modify lets the non-elevated app write it. This is untrusted
+; input to an elevated process by design: it carries no install destination and no code, and the
 ; package it names is re-verified against the RSA key compiled into GlDrive.exe.
-Name: "{commonappdata}\GlDrive"; Permissions: users-modify
+; ONLY handoff\ is user-writable, and the updater never writes there. Its logs and completion
+; signals live under {app}\.update-recovery: an elevated write into a user-writable folder can be
+; redirected anywhere with a junction. Inno only ADDS permissions, so the modify grant that
+; earlier installers placed on the parent is reset by register-update-task.ps1 below.
+Name: "{commonappdata}\GlDrive"
+Name: "{commonappdata}\GlDrive\handoff"; Permissions: users-modify
 
 [Files]
 ; Published app files (self-contained)

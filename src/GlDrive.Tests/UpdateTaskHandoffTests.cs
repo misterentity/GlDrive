@@ -40,7 +40,7 @@ public sealed class UpdateTaskHandoffTests : IDisposable
     /// <summary>Creates a directory shaped like a real staging folder.</summary>
     private string StagingDir(bool complete = true)
     {
-        var dir = Path.Combine(_dir, "pkg-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(_dir, UpdateTaskHandoff.NewPackageDirName());
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "update.zip"), "zip");
         File.WriteAllText(Path.Combine(dir, "checksums.sha256"), "hash");
@@ -159,17 +159,208 @@ public sealed class UpdateTaskHandoffTests : IDisposable
         Assert.False(UpdateTaskHandoff.IsPlausiblePackageDir(tempNamed));
     }
 
-    [Fact]
-    public void Accepts_the_same_populated_directory_under_any_other_name()
+    [Theory]
+    [InlineData("pkg-control")]
+    [InlineData("gldrive-update-")]
+    [InlineData("gldrive-update-0123456789abcdef")]
+    [InlineData("gldrive-update-0123456789abcdef0123456789abcdef-x")]
+    [InlineData("gldrive-update-0123456789abcdef0123456789abcdeg")]
+    public void Rejects_a_populated_directory_whose_name_the_updater_never_generates(string name)
     {
-        // Control for the test above: proves the rejection is the NAME, not the contents.
-        var normal = Path.Combine(_dir, "pkg-control");
+        var dir = Path.Combine(_dir, name);
+        Directory.CreateDirectory(dir);
+        foreach (var f in new[] { "update.zip", "checksums.sha256", "checksums.sha256.sig", "asset-name.txt" })
+            File.WriteAllText(Path.Combine(dir, f), "x");
+
+        Assert.False(UpdateTaskHandoff.IsPlausiblePackageDir(dir));
+    }
+
+    [Fact]
+    public void Accepts_the_same_populated_directory_under_a_generated_name()
+    {
+        // Control for the tests above: proves the rejection is the NAME, not the contents.
+        var normal = Path.Combine(_dir, "gldrive-update-0123456789abcdef0123456789abcdef");
         Directory.CreateDirectory(normal);
         foreach (var f in new[] { "update.zip", "checksums.sha256", "checksums.sha256.sig", "asset-name.txt" })
             File.WriteAllText(Path.Combine(normal, f), "x");
 
         Assert.True(UpdateTaskHandoff.IsPlausiblePackageDir(normal));
     }
+
+    [Fact]
+    public void The_name_the_app_generates_is_the_name_the_task_accepts()
+    {
+        for (var i = 0; i < 20; i++)
+            Assert.True(UpdateTaskHandoff.IsPackageDirName(UpdateTaskHandoff.NewPackageDirName()));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\user0\AppData\Local\Temp\gldrive-update-0123456789abcdef0123456789abcdef", true)]
+    [InlineData(@"C:\Users\user0\AppData\Local\Temp\2\gldrive-update-0123456789abcdef0123456789abcdef", true)]
+    [InlineData(@"D:\TEMP\gldrive-update-0123456789ABCDEF0123456789abcdef", true)]
+    // UNC and device paths: SYSTEM would read a package from a share or a raw device namespace.
+    [InlineData(@"\\PLEXHOST\share\Temp\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"\\?\C:\Temp\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"\\.\C:\Temp\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"\\?\UNC\PLEXHOST\share\Temp\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    // No Temp ancestor, Temp only as the leaf's sibling text, or the wrong leaf.
+    [InlineData(@"C:\Users\user0\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"C:\Templates\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"C:\Windows\Temp", false)]
+    [InlineData(@"C:\Windows\Temp\anything", false)]
+    [InlineData(@"C:\Temp\gldrive-update-0123456789abcdef0123456789abcdef\staged", false)]
+    // Alternate data stream and relative forms.
+    [InlineData(@"C:\Temp\gldrive-update-0123456789abcdef0123456789abcdef:stream", false)]
+    [InlineData(@"C:Temp\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"Temp\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    [InlineData(@"C:\Temp\..\gldrive-update-0123456789abcdef0123456789abcdef", false)]
+    public void Package_dir_shape_is_a_local_drive_path_under_Temp_with_a_generated_name(string path, bool expected) =>
+        Assert.Equal(expected, UpdateTaskHandoff.HasPackageDirShape(path));
+
+    [Fact]
+    public void Rejects_a_relative_package_dir()
+    {
+        Assert.False(UpdateTaskHandoff.IsPlausiblePackageDir(
+            Path.Combine("Temp", "gldrive-update-0123456789abcdef0123456789abcdef")));
+    }
+
+    [Fact]
+    public void Rejects_a_package_dir_reached_through_a_junction()
+    {
+        // The link sits between the package directory and its Temp ancestor: a user can create
+        // that, and it would let the name point at a directory they do not control.
+        var real = Directory.CreateDirectory(Path.Combine(_dir, "real")).FullName;
+        var name = UpdateTaskHandoff.NewPackageDirName();
+        var package = Directory.CreateDirectory(Path.Combine(real, name)).FullName;
+        foreach (var f in new[] { "update.zip", "checksums.sha256", "checksums.sha256.sig", "asset-name.txt" })
+            File.WriteAllText(Path.Combine(package, f), "x");
+        var link = Path.Combine(_dir, "link");
+        UpdateTestLinks.CreateJunction(link, real);
+        try
+        {
+            Assert.True(UpdateTaskHandoff.IsPlausiblePackageDir(package));
+            Assert.False(UpdateTaskHandoff.IsPlausiblePackageDir(Path.Combine(link, name)));
+        }
+        finally { Directory.Delete(link); }
+    }
+
+    [Fact]
+    public void Rejects_a_package_dir_that_is_itself_a_junction()
+    {
+        var real = StagingDir();
+        var link = Path.Combine(_dir, UpdateTaskHandoff.NewPackageDirName());
+        UpdateTestLinks.CreateJunction(link, real);
+        try { Assert.False(UpdateTaskHandoff.IsPlausiblePackageDir(link)); }
+        finally { Directory.Delete(link); }
+    }
+
+    // ---- the hand-off folder is user-writable ----------------------------------
+
+    [Fact]
+    public void Rejects_a_handoff_whose_folder_is_a_junction()
+    {
+        // SYSTEM reads and deletes this file. If the folder may be a link, the same call reads
+        // and deletes pending-update.json in whatever directory the link names.
+        var real = Directory.CreateDirectory(Path.Combine(_dir, "elsewhere")).FullName;
+        UpdateTaskHandoff.Write(Path.Combine(real, "pending-update.json"),
+            new UpdateTaskHandoff(4242, StagingDir(), "v9.9.9", Now.AddMinutes(-1)));
+        var link = Path.Combine(_dir, "handoff");
+        UpdateTestLinks.CreateJunction(link, real);
+        try
+        {
+            string? reason = null;
+            Assert.NotNull(UpdateTaskHandoff.TryRead(Path.Combine(real, "pending-update.json"), Now));
+            Assert.Null(UpdateTaskHandoff.TryRead(Path.Combine(link, "pending-update.json"), Now,
+                r => reason = r, consume: true));
+            Assert.Equal("handoff folder is a link", reason);
+            Assert.True(File.Exists(Path.Combine(real, "pending-update.json")), "the link target must not be deleted");
+        }
+        finally { Directory.Delete(link); }
+    }
+
+    [Fact]
+    public void Rejects_a_handoff_whose_parent_folder_is_a_junction()
+    {
+        var real = Directory.CreateDirectory(Path.Combine(_dir, "elsewhere", "handoff")).FullName;
+        UpdateTaskHandoff.Write(Path.Combine(real, "pending-update.json"),
+            new UpdateTaskHandoff(4242, StagingDir(), "v9.9.9", Now.AddMinutes(-1)));
+        var link = Path.Combine(_dir, "GlDrive");
+        UpdateTestLinks.CreateJunction(link, Path.Combine(_dir, "elsewhere"));
+        try
+        {
+            Assert.Null(UpdateTaskHandoff.TryRead(Path.Combine(link, "handoff", "pending-update.json"), Now, consume: true));
+            Assert.True(File.Exists(Path.Combine(real, "pending-update.json")));
+        }
+        finally { Directory.Delete(link); }
+    }
+
+    [Fact]
+    public void Rejects_a_directory_in_place_of_the_handoff_file()
+    {
+        Directory.CreateDirectory(_path);
+        Assert.Null(UpdateTaskHandoff.TryRead(_path, Now, consume: true));
+        Assert.True(Directory.Exists(_path));
+    }
+
+    [Fact]
+    public void Rejects_an_oversized_handoff()
+    {
+        File.WriteAllText(_path, new string(' ', 70_000));
+        string? reason = null;
+        Assert.Null(UpdateTaskHandoff.TryRead(_path, Now, r => reason = r));
+        Assert.Equal("handoff size was invalid", reason);
+    }
+
+    [Fact]
+    public void Consuming_a_valid_handoff_deletes_it_so_it_cannot_be_replayed()
+    {
+        UpdateTaskHandoff.Write(_path, new UpdateTaskHandoff(4242, StagingDir(), "v9.9.9", Now.AddMinutes(-1)));
+
+        Assert.NotNull(UpdateTaskHandoff.TryRead(_path, Now, consume: true));
+
+        Assert.False(File.Exists(_path));
+        Assert.Null(UpdateTaskHandoff.TryRead(_path, Now, consume: true));
+    }
+
+    [Fact]
+    public void The_apps_preflight_read_leaves_the_handoff_for_the_task()
+    {
+        UpdateTaskHandoff.Write(_path, new UpdateTaskHandoff(4242, StagingDir(), "v9.9.9", Now.AddMinutes(-1)));
+
+        Assert.NotNull(UpdateTaskHandoff.TryRead(_path, Now));
+        Assert.True(File.Exists(_path));
+        Assert.NotNull(UpdateTaskHandoff.TryRead(_path, Now, consume: true));
+    }
+
+    [Fact]
+    public void A_rejected_handoff_is_not_consumed()
+    {
+        UpdateTaskHandoff.Write(_path, new UpdateTaskHandoff(4242, StagingDir(), "v9.9.9", Now.AddHours(1)));
+        Assert.Null(UpdateTaskHandoff.TryRead(_path, Now, consume: true));
+        Assert.True(File.Exists(_path));
+    }
+
+    // ---- which route the app takes ----------------------------------------------
+
+    [Fact]
+    public void Handoff_lives_in_its_own_folder_beneath_the_machine_wide_GlDrive_directory()
+    {
+        Assert.Equal(@"C:\ProgramData\GlDrive\handoff\pending-update.json",
+            UpdateSecurePaths.HandoffPath(@"C:\ProgramData"));
+        Assert.Equal(UpdateSecurePaths.HandoffPath(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)),
+            UpdateTaskHandoff.DefaultPath);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void Task_route_needs_a_protected_install_and_a_registered_task(
+        bool installProtected, bool taskRegistered, bool usable) =>
+        Assert.Equal(usable,
+            UpdateTaskHandoff.TaskRouteUnavailableReason(installProtected, taskRegistered) is null);
 
     [Fact]
     public void Rejects_a_staging_dir_missing_a_package_file()
