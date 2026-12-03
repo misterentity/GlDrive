@@ -13,8 +13,6 @@ internal static class UpdateChecksumSignature
 {
     // PEM-encoded RSA public key used to verify checksums.sha256.sig signatures.
     // Private key lives in installer/keys/checksum-private.pem (gitignored).
-    // Rotation: generate a new keypair, update this constant, ship the new public key in a release
-    // signed by the OLD key. After widespread adoption, retire the old key.
     private const string ChecksumPublicKeyPem = """
         -----BEGIN PUBLIC KEY-----
         MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApLMNeSXwJZH7zeZNj/iK
@@ -27,13 +25,22 @@ internal static class UpdateChecksumSignature
         -----END PUBLIC KEY-----
         """;
 
-    internal static bool Verify(string checksumText, string signatureText)
+    /// <summary>
+    /// Every publisher key this build accepts. A signature from any one of them is valid, which
+    /// is what makes rotation possible: add the next key here, ship that build signed with the
+    /// current key, and only then start signing with the new one (installer/keys/README.md).
+    /// Remove a key only once no supported install still needs a release signed with it.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> TrustedPublicKeysPem = [ChecksumPublicKeyPem];
+
+    internal static bool Verify(string checksumText, string signatureText) =>
+        Verify(checksumText, signatureText, TrustedPublicKeysPem);
+
+    internal static bool Verify(string checksumText, string signatureText, IReadOnlyList<string> trustedPublicKeysPem)
     {
         try
         {
             var sigBytes = Convert.FromBase64String(signatureText.Trim());
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(ChecksumPublicKeyPem);
 
             // BOM compatibility: PS 5.1's `Set-Content -Encoding UTF8` writes a BOM,
             // but HttpClient.GetStringAsync strips it during decode. Older releases
@@ -45,8 +52,13 @@ internal static class UpdateChecksumSignature
             withBom[0] = 0xEF; withBom[1] = 0xBB; withBom[2] = 0xBF;
             Buffer.BlockCopy(withoutBom, 0, withBom, 3, withoutBom.Length);
 
-            var ok = rsa.VerifyData(withoutBom, sigBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
-                  || rsa.VerifyData(withBom,    sigBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var ok = trustedPublicKeysPem.Any(publicKeyPem =>
+            {
+                using var rsa = RSA.Create();
+                rsa.ImportFromPem(publicKeyPem);
+                return rsa.VerifyData(withoutBom, sigBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+                    || rsa.VerifyData(withBom, sigBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            });
             if (!ok) Log.Error("checksums.sha256 signature verification FAILED — rejecting update");
             else Log.Information("checksums.sha256 signature verified");
             return ok;
