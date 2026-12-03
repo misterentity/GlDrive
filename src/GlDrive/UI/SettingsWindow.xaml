@@ -72,7 +72,7 @@
                     <Grid>
                     <DataGrid x:Name="ServerGrid"
                               AutoGenerateColumns="False" IsReadOnly="True"
-                              SelectionMode="Extended" GridLinesVisibility="Horizontal" RowHeight="30" ColumnHeaderHeight="28"
+                              SelectionMode="Extended" GridLinesVisibility="Horizontal"
                               HeadersVisibility="Column" CanUserAddRows="False">
                         <DataGrid.Columns>
                             <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding Enabled}" Width="75"/>
@@ -415,7 +415,7 @@
                   <TextBox Text="{Binding AgentRunHourLocal, UpdateSourceTrigger=PropertyChanged}" Width="80" HorizontalAlignment="Left"/>
 
                   <TextBlock Text="Model (OpenRouter id)" Margin="0,10,0,2"/>
-                  <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="0" Padding="8" Margin="0,0,0,4">
+                  <Border BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="{DynamicResource InputCornerRadius}" Padding="8" Margin="0,0,0,4">
                     <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource ForegroundDimBrush}">
                       Enter an OpenRouter model ID, such as anthropic/claude-sonnet-4-6. Model availability and cost depend on your OpenRouter account.
                     </TextBlock>

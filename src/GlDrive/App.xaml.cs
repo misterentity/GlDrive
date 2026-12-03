@@ -296,7 +296,7 @@ public partial class App
             _runtimeConfig = offlineConfig;
             try { await Task.Run(() => SerilogSetup.Configure(offlineConfig.Logging, offlineConfig)); }
             catch { /* Unavailable diagnostics storage must not prevent the recovery window. */ }
-            try { ThemeManager.ApplyTheme(offlineConfig.Downloads?.Theme ?? "Dark"); }
+            try { ThemeManager.ApplyTheme(offlineConfig.Downloads?.Theme ?? "Light"); }
             catch { /* Keep the application's built-in theme when saved theme settings are damaged. */ }
             Window offlineWindow = Program.RecoveryStartup?.Decision.SafeMode == true
                 ? new SafeModeWindow(offlineConfig, Program.RecoveryStartup)

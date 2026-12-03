@@ -72,6 +72,7 @@
     <FontFamily x:Key="DisplayFontFamily">Cascadia Mono, Consolas</FontFamily>
     <CornerRadius x:Key="InputCornerRadius">0</CornerRadius>
     <CornerRadius x:Key="CheckBoxCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="TagCornerRadius">0</CornerRadius>
 
     <DropShadowEffect x:Key="SignatureGlowEffect" Color="#65E6C1" BlurRadius="5" ShadowDepth="0" Opacity="0.18"/>
     <DropShadowEffect x:Key="Signature2GlowEffect" Color="#B8F36A" BlurRadius="14" ShadowDepth="0" Opacity="0.55"/>
@@ -1223,4 +1224,14 @@
                     </Trigger>
                 </Style.Triggers>
             </Style>
+    <!-- In-flight activity (transfers, races) and the indicator-lamp palette. Keys must exist in every theme. -->
+    <SolidColorBrush x:Key="LiveBrush" Color="#65E6C1"/>
+    <SolidColorBrush x:Key="LiveSubtleBrush" Color="#0F201C"/>
+    <SolidColorBrush x:Key="LampOkBrush" Color="#84D9A4"/>
+    <SolidColorBrush x:Key="LampLiveBrush" Color="#65E6C1"/>
+    <SolidColorBrush x:Key="LampWarnBrush" Color="#E6B76D"/>
+    <SolidColorBrush x:Key="LampBadBrush" Color="#FF6B87"/>
+    <SolidColorBrush x:Key="LampOffBrush" Color="#2A3B3F"/>
+    <CornerRadius x:Key="LampCornerRadius">1</CornerRadius>
+    <FontFamily x:Key="ShellFontFamily">Cascadia Mono, Consolas</FontFamily>
 </ResourceDictionary>

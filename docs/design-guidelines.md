@@ -24,9 +24,11 @@ The tray icon is the only always-present element. All other windows are launched
 
 ## Themes
 
-Two themes ship out of the box: `UI/Themes/DarkTheme.xaml` and `UI/Themes/LightTheme.xaml`. `ThemeManager.ApplyTheme("Dark" | "Light" | "System")` swaps the merged dictionary at runtime. `System` reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme` and maps to Dark or Light accordingly.
+Three themes ship: `UI/Themes/LightTheme.xaml` (the default), `DarkTheme.xaml` and `CyberpunkTheme.xaml`. `ThemeManager.ApplyTheme("Light" | "Dark" | "Cyberpunk" | "System")` swaps the merged dictionary at runtime; an empty or unknown name falls back to Light. `System` reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme` and maps to Dark or Light.
 
-Every brush in both themes is a `DynamicResource`. **This is non-negotiable** — `StaticResource` would resolve at load time and the runtime theme swap wouldn't propagate. When you add a new XAML file, use `DynamicResource`:
+Light and Dark are **palettes only**: they supply brushes, fonts and corner radii, and every control style comes from `App.xaml`. Cyberpunk also replaces control templates. A render test asserts that Light leaves the `App.xaml` styles untouched, so a change to how Light *looks* belongs in `App.xaml` (and then applies to Dark too), not in `LightTheme.xaml`.
+
+Every themed value is a `DynamicResource`. **This is non-negotiable** — `StaticResource` would resolve at load time and the runtime theme swap wouldn't propagate:
 
 ```xml
 <Border Background="{DynamicResource SurfaceBrush}"
@@ -35,28 +37,50 @@ Every brush in both themes is a `DynamicResource`. **This is non-negotiable** �
 
 ### Palette
 
-Both theme files define the same set of brushes so you can switch between them without XAML changes:
+All three theme files define the same keys. A key defined in only one is a missing resource the moment the user switches themes; `StreamMatrixRenderTests` checks the list.
 
 | Brush | Dark | Light | Use |
 |---|---|---|---|
-| `BackgroundBrush` | `#111111` | `#F5F5F5` | Main window background |
+| `BackgroundBrush` | `#111111` | `#F3F4F7` | Main window background |
 | `SurfaceBrush` | `#1C1C1C` | `#FFFFFF` | Cards, panels, dialog surfaces |
-| `SurfaceLightBrush` | `#282828` | `#EEEEEE` | Hover, selection, header rows |
-| `BorderBrush` | `#333333` | `#CCCCCC` | Dividers, frame edges |
-| `ForegroundBrush` | `#E8E8E8` | `#1A1A1A` | Primary text |
-| `ForegroundDimBrush` | `#888888` | `#666666` | Secondary text, disabled labels |
-| `AccentBrush` | `#E53935` | `#E53935` | Primary action, branding red |
-| `AccentHoverBrush` | `#FF5252` | `#FF5252` | Button hover |
-| `AccentDimBrush` | `#4E1A1A` | `#FFCDD2` | Selected-row background |
-| `AccentSubtleBrush` | `#2A1515` | `#FFEBEE` | Barely-visible accent wash |
+| `SurfaceLightBrush` | `#282828` | `#EEF0F4` | Hover, meter tracks |
+| `Background1Brush` | `#171717` | `#F8F9FB` | Panel headers, grid headers, alternating rows |
+| `BorderBrush` / `LineBrush` | `#414141` | `#D5D9E0` / `#E3E6EB` | Input edges / panel hairlines |
+| `ForegroundBrush` | `#E8E8E8` | `#16181D` | Primary text |
+| `ForegroundDimBrush` | `#A3A3A3` | `#596070` | Secondary text |
+| `AccentBrush` | `#E53935` | `#D32F2F` | Brand red: primary action, selection, navigation marker |
+| `AccentDimBrush` | `#4E1A1A` | `#FCE1E2` | Selected-row background |
+| `LiveBrush` | `#64B5F6` | `#1565D8` | Work in flight: transfers, races, live rates and meters |
+| `GoodBrush` / `WarnBrush` / `BadBrush` | | | Done / queued or paused / failed |
 
-The accent color is constant across themes so that branding stays consistent. If you need a third color for status (e.g., warning yellow), add it to **both** theme files — a brush defined in only one is a runtime crash waiting to happen when the user switches themes.
+**Colour carries one meaning each.** Red is the brand and selection colour and the failure colour; it is never used for "busy". Anything in flight uses `LiveBrush`, so a downloading row cannot be mistaken for a failed one.
 
 ## Controls and styles
 
-`App.xaml` is the global style sheet. It merges the current theme dictionary as its first `MergedDictionary` entry and then defines implicit styles for all the WPF primitives the app uses: `Window`, `Label`, `CheckBox`, `TextBox`, `PasswordBox`, `ComboBox`, `TabControl`, `TabItem`, `ListBox`, `DataGrid`, `DataGridRow`, `DataGridCell`, `ProgressBar`, `Separator`, `ScrollBar`, `ContextMenu`, and two named `Button` styles: `PrimaryButton` and `SecondaryButton`.
+`App.xaml` is the global style sheet: implicit styles for the WPF primitives the app uses, the named `PrimaryButton` / `SecondaryButton` family, the sidebar tab styles, panels (`HudPanelStyle` + `HudPanelHeaderStyle`), stat cards and tags.
 
-**Use the existing styles.** If your new button doesn't feel right with `PrimaryButton`, the answer is usually that you need `SecondaryButton`, not a new style. If you genuinely need a third button shape, add it to `App.xaml` so it's available app-wide.
+**Use the existing styles.** If your new button doesn't feel right with `PrimaryButton`, the answer is usually `SecondaryButton`, not a new style. If you genuinely need a third shape, add it to `App.xaml` so it's available app-wide.
+
+Corners come from resources so Cyberpunk can stay square: `InputCornerRadius` (inputs, rows, toolbars), `TagCornerRadius` (chips), `LampCornerRadius` (indicator lamps). Don't hard-code `CornerRadius="0"`.
+
+### Indicator lamps
+
+`ui:IndicatorLamp` (`UI/IndicatorLamp.cs`) is the status light used in the status strip, stat cards, server rows and race cards. Set `State` (`Off`, `Ok`, `Live`, `Warn`, `Bad`); give it content to label it.
+
+```xml
+<ui:IndicatorLamp Content="DOWNLOADS"
+                  State="{Binding ActiveDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"/>
+```
+
+`LampStateConverter` maps existing values onto states — a count (`ConverterParameter` names the lit state), `servers` (multi-binding: connected, configured), `irc`, `problems`, `sitetag`, `status`. The mappings are plain functions in `LampStates` with unit tests; add a mapping there rather than a new converter. A lamp never carries meaning by hue alone: it sets its own automation help text, and should sit next to a label, a tooltip or the value it describes.
+
+### Motion
+
+- `Live` and `Warn` lamps breathe; a progress bar with `ui:Fx.IsLive="True"` gets a moving highlight; indeterminate bars pulse.
+- Buttons, sidebar items and tabs fade or slide their hover and selection states in (≈100–200 ms).
+- Switching dashboard tabs fades the new screen in (`Fx.FadeIn`).
+
+Continuous animations are capped at 30 fps and are gated on `Fx.MotionEnabled`, which follows the Windows "animation effects" setting — use `Fx.IsLive` or an `IndicatorLamp` rather than starting a `RepeatBehavior="Forever"` storyboard directly, so that setting keeps being honoured. Don't put a `DropShadowEffect` on a panel that contains text: it rasterises the whole subtree and the text loses ClearType. The lamp halo is a masked shape for that reason.
 
 ## Commands (MVVM)
 

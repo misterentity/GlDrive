@@ -9,7 +9,7 @@
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BackgroundBrush}"
         Foreground="{DynamicResource ForegroundBrush}"
-        FontFamily="{DynamicResource MonoFontFamily}">
+        FontFamily="{DynamicResource ShellFontFamily}">
     <Window.Resources>
         <ResourceDictionary>
         <ResourceDictionary.MergedDictionaries>
@@ -25,6 +25,7 @@
         <ui:InverseBooleanConverter x:Key="InverseBoolean"/>
         <ui:StatusSegmentsConverter x:Key="StatusSegments"/>
         <ui:DistinctTextVisibilityConverter x:Key="DistinctTextVisibility"/>
+        <ui:LampStateConverter x:Key="Lamp"/>
         <Style x:Key="ToolbarDividerStyle" TargetType="Rectangle">
             <Setter Property="Width" Value="1"/>
             <Setter Property="Height" Value="22"/>
@@ -34,6 +35,7 @@
         </Style>
         <!-- Race card state chip: glyph + word; lime is reserved for live FXP/race transfer. -->
         <Style x:Key="RaceStatusTagStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="{DynamicResource TagCornerRadius}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="7,2"/>
             <Setter Property="Background" Value="{DynamicResource SurfaceLightBrush}"/>
@@ -115,7 +117,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="Transparent" CornerRadius="0"
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="{DynamicResource InputCornerRadius}"
                                 Padding="{TemplateBinding Padding}" Cursor="Hand"
                                 BorderThickness="1" BorderBrush="Transparent">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -155,7 +157,7 @@
             <RowDefinition Height="56"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="26"/>
+            <RowDefinition Height="28"/>
         </Grid.RowDefinitions>
 
         <!-- ============================================================== -->
@@ -175,7 +177,10 @@
                         BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0"
                         Padding="16,0">
                     <Grid VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <ui:IndicatorLamp Grid.Column="2" LampSize="10" VerticalAlignment="Center" Margin="8,0,2,0"
+                                          State="{Binding ProblemsBadge, Converter={StaticResource Lamp}, ConverterParameter=problems}"
+                                          ToolTip="{Binding ProblemsBadge}" AutomationProperties.Name="System health"/>
                         <TextBlock Text="&gt;_" FontFamily="{DynamicResource MonoFontFamily}" FontSize="17" FontWeight="Bold"
                                    Foreground="{DynamicResource Signature2Brush}" VerticalAlignment="Top" Margin="0,2,0,0"/>
                         <StackPanel Grid.Column="1">
@@ -189,7 +194,7 @@
                 </Border>
 
                 <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="CurrentSectionText" Text="Overview" FontFamily="{DynamicResource MonoFontFamily}" FontSize="17" FontWeight="SemiBold"
+                    <TextBlock x:Name="CurrentSectionText" Text="Overview" FontFamily="{DynamicResource DisplayFontFamily}" FontSize="17" FontWeight="SemiBold"
                                Foreground="{DynamicResource ForegroundBrush}"/>
                     <TextBlock x:Name="CurrentSectionHint" Text="Connections, transfers, and app activity at a glance."
                                FontSize="12" Foreground="{DynamicResource ForegroundDimBrush}" TextTrimming="CharacterEllipsis"/>
@@ -197,19 +202,19 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,16,0">
                     <TextBlock x:Name="UtcClockText" Text="--:--:-- UTC" FontFamily="{DynamicResource MonoFontFamily}" FontSize="11"
                                Foreground="{DynamicResource ForegroundDimBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                    <Button Content="Logs" Click="Logs_Click" Padding="12,7" Margin="0,0,8,0"
+                    <Button Content="Logs" Click="Logs_Click" Padding="10,6" Margin="0,0,6,0"
                             Style="{DynamicResource SecondaryButton}" ToolTip="Open the flight recorder log console"/>
-                    <Button Content="{Binding ProblemsBadge}" Click="Problems_Click" Padding="12,7" Margin="0,0,8,0"
+                    <Button Content="{Binding ProblemsBadge}" Click="Problems_Click" Padding="10,6" Margin="0,0,6,0"
                              Style="{DynamicResource SecondaryButton}" ToolTip="Review standing health conditions and preview explicit fixes"/>
-                    <Button Content="Statistics" Click="Statistics_Click" Padding="12,7" Margin="0,0,8,0"
+                    <Button Content="Statistics" Click="Statistics_Click" Padding="10,6" Margin="0,0,6,0"
                             Style="{DynamicResource SecondaryButton}" ToolTip="Read statistics and traffic from existing telemetry"/>
-                    <Button Content="Explain release" Click="Dossier_Click" Padding="12,7" Margin="0,0,8,0"
+                    <Button Content="Explain release" Click="Dossier_Click" Padding="10,6" Margin="0,0,6,0"
                             Style="{DynamicResource SecondaryButton}" ToolTip="Join retained release evidence and preview current policy"/>
-                    <Button Content="Journal" Click="OpsJournal_Click" Padding="12,7" Margin="0,0,8,0"
+                    <Button Content="Journal" Click="OpsJournal_Click" Padding="10,6" Margin="0,0,6,0"
                             Style="{DynamicResource SecondaryButton}" ToolTip="Read the local operations journal and incidents"/>
-                    <Button Content="Shortcuts" Click="Shortcuts_Click" Padding="12,7" Margin="0,0,8,0"
+                    <Button Content="Shortcuts" Click="Shortcuts_Click" Padding="10,6" Margin="0,0,6,0"
                             Style="{DynamicResource SecondaryButton}" ToolTip="Keyboard shortcuts (?)"/>
-                    <Button Content="Settings" Click="Settings_Click" Padding="12,7"
+                    <Button Content="Settings" Click="Settings_Click" Padding="10,6"
                             Style="{DynamicResource SecondaryButton}"/>
                 </StackPanel>
             </Grid>
@@ -244,6 +249,14 @@
                         <UniformGrid Columns="4">
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      AutomationProperties.Name="Server connections">
+                                                      <ui:IndicatorLamp.State>
+                                                      <MultiBinding Converter="{StaticResource Lamp}">
+                                                      <Binding Path="MountedServerCount"/><Binding Path="ConfiguredServerCount"/>
+                                                      </MultiBinding>
+                                                      </ui:IndicatorLamp.State>
+                                                      </ui:IndicatorLamp>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="CONNECTED SERVERS" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <StackPanel Orientation="Horizontal">
@@ -256,14 +269,20 @@
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding ActiveDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"
+                                                      AutomationProperties.Name="Downloads in progress"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="ACTIVE DOWNLOADS" Style="{DynamicResource StatCardLabelStyle}"/>
-                                        <TextBlock Text="{Binding ActiveDownloadCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}"/>
+                                        <TextBlock Text="{Binding ActiveDownloadCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource LiveBrush}"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding QueuedDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Warn}"
+                                                      AutomationProperties.Name="Downloads waiting"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="QUEUED" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <TextBlock Text="{Binding QueuedDownloadCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource WarnBrush}"/>
@@ -272,6 +291,9 @@
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding CompletedTodayCount, Converter={StaticResource Lamp}, ConverterParameter=Ok}"
+                                                      AutomationProperties.Name="Completed downloads"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="COMPLETED" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <TextBlock Text="{Binding CompletedTodayCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource GoodBrush}"/>
@@ -299,7 +321,10 @@
                                                             <Border DockPanel.Dock="Right" Style="{DynamicResource ServerStatusTagStyle}" Margin="8,0,0,0">
                                                                 <TextBlock Text="{Binding SiteTag}" Style="{DynamicResource ServerStatusTextStyle}"/>
                                                             </Border>
-                                                            <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="14" FontWeight="SemiBold"
+                                                            <ui:IndicatorLamp DockPanel.Dock="Left" LampSize="9" Margin="1,0,9,0"
+                                                                              State="{Binding SiteTag, Converter={StaticResource Lamp}, ConverterParameter=sitetag}"
+                                                                              AutomationProperties.Name="{Binding SiteTag}"/>
+                                                            <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource DisplayFontFamily}" FontSize="14" FontWeight="SemiBold"
                                                                        Foreground="{DynamicResource ForegroundBrush}" TextTrimming="CharacterEllipsis"/>
                                                         </DockPanel>
                                                         <TextBlock Text="{Binding Host}" Style="{DynamicResource MicroTextStyle}" Margin="0,4,0,8"/>
@@ -320,8 +345,8 @@
                                                             </TextBlock>
                                                         </Grid>
                                                         <ProgressBar Margin="0,6,0,0" Minimum="0" Maximum="100" Value="{Binding CapacityPercent, Mode=OneWay}"
-                                                                     Style="{DynamicResource SegmentedMeterStyle}" Height="6"
-                                                                     Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="Connection pool usage"/>
+                                                                     Style="{DynamicResource SegmentedMeterStyle}"
+                                                                     Foreground="{DynamicResource LiveBrush}" AutomationProperties.Name="Connection pool usage"/>
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -347,7 +372,7 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="DOWNLOAD SPEED" Style="{DynamicResource MicroTextStyle}"/>
                                                 <TextBlock Text="{Binding RxRateDisplay}" Style="{DynamicResource DisplayTextStyle}"
-                                                           FontSize="22" Foreground="{DynamicResource AccentBrush}"/>
+                                                           FontSize="22" Foreground="{DynamicResource LiveBrush}"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="FXP TRANSFER SPEED" Style="{DynamicResource MicroTextStyle}"/>
@@ -382,7 +407,7 @@
                                     <TextBlock Text="CPU" Style="{DynamicResource MicroTextStyle}"/>
                                     <TextBlock FontFamily="{DynamicResource MonoFontFamily}" FontSize="16" Margin="0,3,0,0"><Run Text="{Binding TelemetryCpuPercent, StringFormat=N0}"/><Run Text=" %"/></TextBlock>
                                     <ProgressBar Margin="0,5,0,0" Minimum="0" Maximum="100" Value="{Binding TelemetryCpuPercent, Mode=OneWay}"
-                                                 Style="{DynamicResource SegmentedMeterStyle}" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="CPU usage"/>
+                                                 Style="{DynamicResource SegmentedMeterStyle}" Foreground="{DynamicResource LiveBrush}" AutomationProperties.Name="CPU usage"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Margin="0,0,16,0">
                                     <TextBlock Text="MEMORY" Style="{DynamicResource MicroTextStyle}"/>
@@ -392,7 +417,7 @@
                                     <TextBlock Text="CONNECTIONS" Style="{DynamicResource MicroTextStyle}"/>
                                     <TextBlock FontFamily="{DynamicResource MonoFontFamily}" FontSize="16" Margin="0,3,0,0"><Run Text="{Binding TelemetryPoolUtilization, StringFormat=N0}"/><Run Text=" %"/></TextBlock>
                                     <ProgressBar Margin="0,5,0,0" Minimum="0" Maximum="100" Value="{Binding TelemetryPoolUtilization, Mode=OneWay}"
-                                                 Style="{DynamicResource SegmentedMeterStyle}" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="Connection pool utilization"/>
+                                                 Style="{DynamicResource SegmentedMeterStyle}" Foreground="{DynamicResource LiveBrush}" AutomationProperties.Name="Connection pool utilization"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" Margin="0,0,16,0">
                                     <TextBlock Text="UPTIME" Style="{DynamicResource MicroTextStyle}"/>
@@ -440,43 +465,42 @@
                     </Grid>
                 </TabItem.Header>
                 <DockPanel Margin="12">
-                    <!-- Toolbar (preserved as-is) -->
-                    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}"
-                            CornerRadius="0" Padding="8,6" Margin="0,0,0,10">
+                    <!-- Toolbar: every control is centred on a 40px row so buttons and inputs share one height. -->
+                    <Border DockPanel.Dock="Top" Style="{DynamicResource HudPanelStyle}" Padding="8,2" Margin="0,0,0,8">
                         <WrapPanel ItemHeight="40">
-                            <Button Content="Download" Command="{Binding DownloadNotificationCommand}"
+                            <Button VerticalAlignment="Center" Content="Download" Command="{Binding DownloadNotificationCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource PrimaryButton}" IsEnabled="{Binding SelectedItem, ElementName=NotificationsGrid, Converter={StaticResource HasSelectionConverter}}"/>
-                            <Button Content="Race" Command="{Binding RaceNotificationCommand}"
+                            <Button VerticalAlignment="Center" Content="Race" Command="{Binding RaceNotificationCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource PrimaryButton}"
                                     ToolTip="Start FXP race for selected release across all configured servers" IsEnabled="{Binding SelectedItem, ElementName=NotificationsGrid, Converter={StaticResource HasSelectionConverter}}"/>
-                            <Button Content="Clear All" Command="{Binding ClearNotificationsCommand}"
+                            <Button VerticalAlignment="Center" Content="Clear All" Command="{Binding ClearNotificationsCommand}"
                                     Padding="12,6" Margin="0,0,12,0" Style="{DynamicResource SecondaryButton}"/>
-                            <Button Content="Remove selected" Command="{Binding RemoveSelectedNotificationsCommand}"
+                            <Button VerticalAlignment="Center" Content="Remove selected" Command="{Binding RemoveSelectedNotificationsCommand}"
                                     Padding="12,6" Margin="0,0,12,0" Style="{DynamicResource SecondaryButton}"/>
                             <TextBlock Text="Filter releases" VerticalAlignment="Center" Margin="4,0,8,0" Foreground="{DynamicResource ForegroundDimBrush}"/>
                             <TextBox AutomationProperties.Name="Filter notifications by release name" Text="{Binding NotificationFilterText, UpdateSourceTrigger=PropertyChanged}"
-                                     Width="160" VerticalContentAlignment="Center" Margin="0,0,6,0"
+                                     Width="160" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,6,0"
                                      ToolTip="Filter by release name"/>
-                            <ComboBox ItemsSource="{Binding NotificationCategories}"
+                            <ComboBox VerticalAlignment="Center" ItemsSource="{Binding NotificationCategories}"
                                       SelectedItem="{Binding NotificationFilterCategory}" AutomationProperties.Name="Filter notifications by category"
                                       Width="110" Margin="0,0,6,0" ToolTip="Filter by category"/>
-                            <ComboBox ItemsSource="{Binding NotificationServers}"
+                            <ComboBox VerticalAlignment="Center" ItemsSource="{Binding NotificationServers}"
                                       SelectedItem="{Binding NotificationFilterServer}" AutomationProperties.Name="Filter notifications by server"
                                       Width="110" ToolTip="Filter by server"/>
                         </WrapPanel>
                     </Border>
-                    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}" Padding="8,6" Margin="0,0,0,10">
+                    <Border DockPanel.Dock="Top" Style="{DynamicResource HudPanelStyle}" Padding="8,2" Margin="0,0,0,8">
                         <StackPanel>
-                            <WrapPanel>
+                            <WrapPanel ItemHeight="40">
                                 <TextBlock Text="Saved views" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource ForegroundDimBrush}"/>
-                                <ComboBox ItemsSource="{Binding FeedViews}" SelectedItem="{Binding SelectedFeedView}" DisplayMemberPath="Display"
+                                <ComboBox VerticalAlignment="Center" ItemsSource="{Binding FeedViews}" SelectedItem="{Binding SelectedFeedView}" DisplayMemberPath="Display"
                                           Width="230" Margin="0,0,6,0" AutomationProperties.Name="Saved feed views with unread counts"/>
-                                <TextBox Text="{Binding FeedViewName, UpdateSourceTrigger=PropertyChanged}" Width="140" Margin="0,0,6,0"
+                                <TextBox Text="{Binding FeedViewName, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Width="140" Margin="0,0,6,0"
                                          MaxLength="80" AutomationProperties.Name="Feed view name" ToolTip="Name for the current release, category and server filters"/>
-                                <Button Content="Save view" Command="{Binding SaveFeedViewCommand}" Style="{DynamicResource SecondaryButton}" Margin="0,0,6,0" Padding="8,4"/>
-                                <Button Content="Mark view read" Command="{Binding MarkFeedViewReadCommand}" Style="{DynamicResource SecondaryButton}" Margin="0,0,6,0" Padding="8,4"/>
-                                <Button Content="Remove view" Command="{Binding RemoveFeedViewCommand}" Style="{DynamicResource SecondaryButton}" Margin="0,0,6,0" Padding="8,4"/>
-                                <Button Content="Clear feed mutes" Command="{Binding ClearFeedMutesCommand}" Style="{DynamicResource SecondaryButton}" Padding="8,4"/>
+                                <Button VerticalAlignment="Center" Content="Save view" Command="{Binding SaveFeedViewCommand}" Style="{DynamicResource SecondaryButton}" Margin="0,0,6,0" Padding="12,6"/>
+                                <Button VerticalAlignment="Center" Content="Mark view read" Command="{Binding MarkFeedViewReadCommand}" Style="{DynamicResource SecondaryButton}" Margin="0,0,6,0" Padding="12,6"/>
+                                <Button VerticalAlignment="Center" Content="Remove view" Command="{Binding RemoveFeedViewCommand}" Style="{DynamicResource SecondaryButton}" Margin="0,0,6,0" Padding="12,6"/>
+                                <Button VerticalAlignment="Center" Content="Clear feed mutes" Command="{Binding ClearFeedMutesCommand}" Style="{DynamicResource SecondaryButton}" Padding="12,6"/>
                             </WrapPanel>
                             <TextBlock Text="{Binding FeedViewStatus}" Foreground="{DynamicResource ForegroundDimBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                         </StackPanel>
@@ -608,35 +632,35 @@
                         <Grid>
                             <DockPanel Margin="12">
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}"
-                            CornerRadius="0" Padding="8,6" Margin="0,0,0,10">
+                            CornerRadius="{DynamicResource InputCornerRadius}" Padding="8,6" Margin="0,0,0,10">
                         <WrapPanel ItemHeight="40">
-                            <Button Content="+ Movie" Command="{Binding AddMovieCommand}"
+                            <Button VerticalAlignment="Center" Content="+ Movie" Command="{Binding AddMovieCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource PrimaryButton}"/>
-                            <Button Content="+ TV Show" Command="{Binding AddTvShowCommand}"
+                            <Button VerticalAlignment="Center" Content="+ TV Show" Command="{Binding AddTvShowCommand}"
                                     Padding="12,6" Margin="0,0,12,0" Style="{DynamicResource PrimaryButton}"/>
-                            <Button Content="Remove" Command="{Binding RemoveWishlistCommand}"
+                            <Button VerticalAlignment="Center" Content="Remove" Command="{Binding RemoveWishlistCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" IsEnabled="{Binding SelectedItem, ElementName=WishlistGrid, Converter={StaticResource HasSelectionConverter}}"/>
-                            <Button Content="Pause / Resume" Command="{Binding TogglePauseCommand}"
+                            <Button VerticalAlignment="Center" Content="Pause / Resume" Command="{Binding TogglePauseCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" IsEnabled="{Binding SelectedItem, ElementName=WishlistGrid, Converter={StaticResource HasSelectionConverter}}"/>
-                            <ComboBox ItemsSource="{Binding WishlistQualities}" SelectedItem="{Binding BulkWishlistQuality}" Width="100" Margin="0,0,6,0"
+                            <ComboBox VerticalAlignment="Center" ItemsSource="{Binding WishlistQualities}" SelectedItem="{Binding BulkWishlistQuality}" Width="100" Margin="0,0,6,0"
                                       AutomationProperties.Name="Resolution for selected wishlist items"/>
-                            <Button Content="Set resolution" Command="{Binding SetWishlistQualityCommand}" Padding="10,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
-                            <Button Content="Completed" Command="{Binding SetWishlistStatusCommand}" CommandParameter="Completed" Padding="10,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
-                            <Button Content="Watching" Command="{Binding SetWishlistStatusCommand}" CommandParameter="Watching" Padding="10,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
-                            <Button Content="Refresh Info" Command="{Binding RefreshMetadataCommand}"
+                            <Button VerticalAlignment="Center" Content="Set resolution" Command="{Binding SetWishlistQualityCommand}" Padding="10,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
+                            <Button VerticalAlignment="Center" Content="Completed" Command="{Binding SetWishlistStatusCommand}" CommandParameter="Completed" Padding="10,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
+                            <Button VerticalAlignment="Center" Content="Watching" Command="{Binding SetWishlistStatusCommand}" CommandParameter="Watching" Padding="10,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
+                            <Button VerticalAlignment="Center" Content="Refresh Info" Command="{Binding RefreshMetadataCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"
                                     ToolTip="Fetch posters, ratings, and plots for all items"/>
-                            <Button Content="Release dates" Command="{Binding RefreshWishlistCalendarCommand}"
+                            <Button VerticalAlignment="Center" Content="Release dates" Command="{Binding RefreshWishlistCalendarCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"
                                     ToolTip="Look up the selected movie's dates; unknown dates never block downloads"/>
-                            <Button Content="Collection gaps" Click="CollectionGaps_Click" Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"
+                            <Button VerticalAlignment="Center" Content="Collection gaps" Click="CollectionGaps_Click" Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"
                                     ToolTip="Explicitly compare a movie's TMDB collection with the library and downloads"/>
                             <CheckBox Content="Allow CAM/TS/TC" IsThreeState="True" IsChecked="{Binding SelectedWishlistAllowsLowSources}"
                                       IsEnabled="{Binding HasWishlistSelection}" VerticalAlignment="Center" Margin="4,0,10,0"
                                       ToolTip="Indeterminate uses the default/profile. Checked permits low sources; unchecked blocks them. Low sources always keep the movie open."/>
-                            <Button Content="Export" Command="{Binding ExportWishlistCommand}"
+                            <Button VerticalAlignment="Center" Content="Export" Command="{Binding ExportWishlistCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"/>
-                            <Button Content="Import" Command="{Binding ImportWishlistCommand}"
+                            <Button VerticalAlignment="Center" Content="Import" Command="{Binding ImportWishlistCommand}"
                                     Padding="12,6" Style="{DynamicResource SecondaryButton}"/>
                             <TextBlock Text="{Binding CalendarStatus}" VerticalAlignment="Center" Margin="10,0,0,0"
                                        Foreground="{DynamicResource ForegroundDimBrush}" FontSize="12"/>
@@ -690,7 +714,7 @@
                             <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="70"/>
                             <DataGridTextColumn Header="Year" Binding="{Binding Year}" Width="60"/>
                             <DataGridTextColumn Header="Quality" Binding="{Binding Quality}" Width="80"/>
-                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="80"/>
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="96"/>
                             <DataGridTextColumn Header="Downloaded" Binding="{Binding GrabbedCount}" Width="100"/>
                             <DataGridTextColumn Header="Theatrical" Binding="{Binding TheatricalDate}" Width="95"/>
                             <DataGridTextColumn Header="Digital" Binding="{Binding DigitalDate}" Width="95"/>
@@ -739,14 +763,20 @@
                         <UniformGrid Columns="4">
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding ActiveDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"
+                                                      AutomationProperties.Name="Downloads in progress"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="ACTIVE" Style="{DynamicResource StatCardLabelStyle}"/>
-                                        <TextBlock Text="{Binding ActiveDownloadCount, FallbackValue=—}" Style="{DynamicResource StatCardValueStyle}"/>
+                                        <TextBlock Text="{Binding ActiveDownloadCount, FallbackValue=—}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource LiveBrush}"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding QueuedDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Warn}"
+                                                      AutomationProperties.Name="Downloads waiting"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="QUEUED" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <TextBlock Text="{Binding QueuedDownloadCount, FallbackValue=—}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource WarnBrush}"/>
@@ -755,6 +785,9 @@
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding FailedDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Bad}"
+                                                      AutomationProperties.Name="Downloads needing attention"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="NEEDS ATTENTION" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <TextBlock Text="{Binding FailedDownloadCount, FallbackValue=—}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource BadBrush}"/>
@@ -763,6 +796,9 @@
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding CompletedTodayCount, Converter={StaticResource Lamp}, ConverterParameter=Ok}"
+                                                      AutomationProperties.Name="Completed downloads"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="COMPLETED" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <TextBlock Text="{Binding CompletedTodayCount, FallbackValue=—}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource GoodBrush}"/>
@@ -772,7 +808,7 @@
                         </UniformGrid>
                     </Border>
                     <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="10,6"
-                            Background="{DynamicResource SurfaceBrush}" CornerRadius="0"
+                            Background="{DynamicResource SurfaceBrush}" CornerRadius="{DynamicResource InputCornerRadius}"
                             Visibility="{Binding HasActiveDownload, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="{Binding ActiveDownloadSummary}" FontSize="12"
                                    Foreground="{DynamicResource ForegroundBrush}" TextWrapping="Wrap"/>
@@ -794,7 +830,7 @@
                                 <DockPanel>
                                     <!-- Selection actions | clear history | ordering; wraps on narrow windows. -->
                                     <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}"
-                                            CornerRadius="0" Padding="8,6" Margin="0,0,0,0">
+                                            CornerRadius="{DynamicResource InputCornerRadius}" Padding="8,6" Margin="0,0,0,0">
                                         <WrapPanel>
                                             <Button Content="{Binding SelectedDownloadItem.PauseResumeLabel, TargetNullValue=Pause, FallbackValue=Pause}"
                                                     Command="{Binding PauseResumeDownloadCommand}" AutomationProperties.Name="Pause or resume selected download"
@@ -1401,7 +1437,7 @@
                                 <ItemsControl ItemsSource="{Binding LibraryItems}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="0"
+                                            <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="{DynamicResource InputCornerRadius}"
                                                     Padding="10,7" Margin="0,0,0,4" Cursor="Hand"
                                                     MouseLeftButtonDown="LibraryItem_Click">
                                                 <DockPanel>
@@ -1470,12 +1506,7 @@
                                         <Button x:Name="CastButton" Content="&#x1F4E1;&#xFE0E;" FontSize="12"
                                                 Padding="4,2" Margin="0,0,6,0" VerticalAlignment="Center"
                                                 Style="{DynamicResource SecondaryButton}"
-                                                Click="CastButton_Click">
-                                            <Button.ToolTip>
-                                                <MultiBinding StringFormat="{}{0}">
-                                                    <Binding Path="CastButtonTooltip"/>
-                                                </MultiBinding>
-                                            </Button.ToolTip>
+                                                Click="CastButton_Click" ToolTip="{Binding CastButtonTooltip}">
                                             <Button.ContextMenu>
                                                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                                     <ContextMenu.Resources>
@@ -1559,7 +1590,7 @@
                         <Grid>
                             <DockPanel Margin="12">
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}"
-                            CornerRadius="0" Padding="8,6" Margin="0,0,0,10">
+                            CornerRadius="{DynamicResource InputCornerRadius}" Padding="8,6" Margin="0,0,0,10">
                         <DockPanel LastChildFill="True">
                             <Button DockPanel.Dock="Left" Content="Refresh" Command="{Binding LoadUpcomingCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource PrimaryButton}"/>
@@ -2358,9 +2389,12 @@
                         <UniformGrid Columns="4">
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding ActiveRaceCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"
+                                                      AutomationProperties.Name="Races in progress"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="ACTIVE RACES" Style="{DynamicResource StatCardLabelStyle}"/>
-                                        <TextBlock Text="{Binding ActiveRaceCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}"/>
+                                        <TextBlock Text="{Binding ActiveRaceCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource LiveBrush}"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -2374,6 +2408,9 @@
                             </Border>
                             <Border Style="{DynamicResource StatCardStyle}">
                                 <Grid>
+                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      State="{Binding QueueDepth, Converter={StaticResource Lamp}, ConverterParameter=Warn}"
+                                                      AutomationProperties.Name="Races active or queued"/>
                                     <StackPanel Margin="0">
                                         <TextBlock Text="ACTIVE + QUEUED" Style="{DynamicResource StatCardLabelStyle}"/>
                                         <TextBlock Text="{Binding QueueDepth, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}"/>
@@ -2392,7 +2429,7 @@
                     </Border>
                     <!-- Toolbar -->
                     <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBrush}"
-                            CornerRadius="0" Padding="8,6" Margin="0,0,0,10">
+                            CornerRadius="{DynamicResource InputCornerRadius}" Padding="8,6" Margin="0,0,0,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120"/>
@@ -2606,6 +2643,9 @@
                                                                             Visibility="{Binding IsPaused, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                                                                         <TextBlock Text="PAUSED" Style="{DynamicResource TagTextStyle}" Foreground="{DynamicResource WarnBrush}"/>
                                                                     </Border>
+                                                                    <ui:IndicatorLamp LampSize="9" Margin="2,0,8,0"
+                                                                                      State="{Binding Status, Converter={StaticResource Lamp}, ConverterParameter=status}"
+                                                                                      AutomationProperties.Name="{Binding Status}"/>
                                                                     <Border Style="{StaticResource RaceStatusTagStyle}">
                                                                         <StackPanel Orientation="Horizontal">
                                                                             <TextBlock Text="{Binding Status, Converter={StaticResource StatusGlyph}}" Style="{StaticResource RaceStatusTextStyle}" Margin="0,0,5,0"/>
@@ -3005,7 +3045,12 @@
                                                             <!-- Title -->
                                                             <!-- Fixed height keeps every card's disc on the same baseline. -->
                                                             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Height="92">
-                                                                <TextBlock Text="{Binding Name}" Style="{DynamicResource DisplayTextStyle}" FontSize="15"/>
+                                                                <DockPanel>
+                                                                    <ui:IndicatorLamp DockPanel.Dock="Right" LampSize="10" Margin="8,0,2,0"
+                                                                                      State="{Binding SiteTag, Converter={StaticResource Lamp}, ConverterParameter=sitetag}"
+                                                                                      AutomationProperties.Name="{Binding SiteTag}"/>
+                                                                    <TextBlock Text="{Binding Name}" Style="{DynamicResource DisplayTextStyle}" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                                                                </DockPanel>
                                                                 <TextBlock Text="{Binding Host}" Style="{DynamicResource MicroTextStyle}" Margin="0,2,0,0"/>
                                                                 <!-- Capped at 3 lines so a long health line can't squeeze the disc; full text in the tooltip. -->
                                                                 <TextBlock Text="{Binding HealthLine}" Style="{DynamicResource MicroTextStyle}" Margin="0,4,0,0"
@@ -3219,33 +3264,32 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center"
-                            Margin="14,0,0,0">
-                    <!-- Live (glowing mint) while anything transfers; a dim dot when idle. -->
-                    <Ellipse x:Name="StatusDot" Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center">
-                        <Ellipse.Style>
-                            <Style TargetType="Ellipse">
-                                <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
-                                <Setter Property="Effect" Value="{DynamicResource LiveSignalGlowEffect}"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding StatusBarSpeed}" Value="Idle">
-                                        <Setter Property="Fill" Value="{DynamicResource TextFaintBrush}"/>
-                                        <Setter Property="Effect" Value="{x:Null}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding StatusBarSpeed}" Value="">
-                                        <Setter Property="Fill" Value="{DynamicResource TextFaintBrush}"/>
-                                        <Setter Property="Effect" Value="{x:Null}"/>
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding StatusBarSpeed}" Value="{x:Null}">
-                                        <Setter Property="Fill" Value="{DynamicResource TextFaintBrush}"/>
-                                        <Setter Property="Effect" Value="{x:Null}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Ellipse.Style>
-                    </Ellipse>
-                    <TextBlock Text="STATUS" FontFamily="{DynamicResource MonoFontFamily}"
-                               FontSize="12" Foreground="{DynamicResource TextDimBrush}"/>
+                <!-- Indicator lamps: one per subsystem. Each carries its state in the tooltip and the
+                     automation help text; the text segments to the right keep the detail. -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                    <StackPanel.Resources>
+                        <Style TargetType="ui:IndicatorLamp" BasedOn="{StaticResource {x:Type ui:IndicatorLamp}}">
+                            <Setter Property="Margin" Value="0,0,16,0"/>
+                            <Setter Property="LampSize" Value="8"/>
+                            <Setter Property="FontSize" Value="10.5"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Style>
+                    </StackPanel.Resources>
+                    <ui:IndicatorLamp x:Name="ServersLamp" Content="SERVERS" ToolTip="{Binding StatusBarConnections}">
+                        <ui:IndicatorLamp.State>
+                            <MultiBinding Converter="{StaticResource Lamp}">
+                                <Binding Path="MountedServerCount"/><Binding Path="ConfiguredServerCount"/>
+                            </MultiBinding>
+                        </ui:IndicatorLamp.State>
+                    </ui:IndicatorLamp>
+                    <ui:IndicatorLamp x:Name="DownloadsLamp" Content="DOWNLOADS" ToolTip="{Binding StatusBarQueueCount}"
+                                      State="{Binding ActiveDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"/>
+                    <ui:IndicatorLamp x:Name="RacesLamp" Content="RACES" ToolTip="FXP races in progress"
+                                      State="{Binding ActiveRaceCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"/>
+                    <ui:IndicatorLamp x:Name="IrcLamp" Content="IRC" ToolTip="{Binding Irc.StatusText}"
+                                      State="{Binding Irc.CompactStatusText, Converter={StaticResource Lamp}, ConverterParameter=irc}"/>
+                    <ui:IndicatorLamp x:Name="HealthLamp" Content="HEALTH" ToolTip="{Binding ProblemsBadge}" Margin="0"
+                                      State="{Binding ProblemsBadge, Converter={StaticResource Lamp}, ConverterParameter=problems}"/>
                 </StackPanel>
 
                 <Grid Grid.Column="1" ClipToBounds="True" Margin="18,0">
@@ -3292,12 +3336,12 @@
                                Foreground="{DynamicResource TextDimBrush}"/>
                     <TextBlock Text="{Binding StatusBarRtt, FallbackValue=--ms}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"
                                MinWidth="48" TextAlignment="Right" AutomationProperties.Name="Round-trip time"
-                               Foreground="{DynamicResource AccentBrush}" Margin="0,0,14,0"/>
+                               Foreground="{DynamicResource ForegroundBrush}" Margin="0,0,14,0"/>
                     <TextBlock Text="&#x2193; " FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"
                                Foreground="{DynamicResource TextDimBrush}"/>
                     <TextBlock Text="{Binding RxRateDisplay, FallbackValue=0.0 MB/s}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"
                                MinWidth="92" TextAlignment="Right" AutomationProperties.Name="Download rate"
-                               Foreground="{DynamicResource AccentBrush}" Margin="0,0,14,0"/>
+                               Foreground="{DynamicResource LiveBrush}" Margin="0,0,14,0"/>
                     <TextBlock Text="&#x2191; " FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"
                                Foreground="{DynamicResource TextDimBrush}"/>
                     <TextBlock Text="{Binding TxRateDisplay, FallbackValue=0.0 MB/s}" FontFamily="{DynamicResource MonoFontFamily}" FontSize="12"

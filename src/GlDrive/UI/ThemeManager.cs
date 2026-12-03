@@ -18,9 +18,10 @@ public static class ThemeManager
 
         var uri = resolved switch
         {
-            "Light" => new Uri("pack://application:,,,/UI/Themes/LightTheme.xaml"),
+            "Dark" => new Uri("pack://application:,,,/UI/Themes/DarkTheme.xaml"),
             "Cyberpunk" => new Uri("pack://application:,,,/UI/Themes/CyberpunkTheme.xaml"),
-            _ => new Uri("pack://application:,,,/UI/Themes/DarkTheme.xaml"),
+            // Light is the default look; an empty or unrecognised name lands here too.
+            _ => new Uri("pack://application:,,,/UI/Themes/LightTheme.xaml"),
         };
 
         var newTheme = new ResourceDictionary { Source = uri };

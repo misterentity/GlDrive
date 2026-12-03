@@ -10,8 +10,10 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <ui:StatusGlyphConverter x:Key="StatusGlyph"/>
+        <ui:LiveStatusConverter x:Key="LiveStatus"/>
+        <!-- In-flight work reads in the live colour; red is kept for failures. -->
         <Style x:Key="StatusRailStyle" TargetType="Rectangle">
-            <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Fill" Value="{DynamicResource LiveBrush}"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Status}" Value="Downloading">
                     <Setter Property="Effect" Value="{DynamicResource LiveSignalGlowEffect}"/>
@@ -47,10 +49,10 @@
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
-    <Border x:Name="RowRoot" Margin="0,0,0,4" CornerRadius="0" BorderThickness="1"
+    <Border x:Name="RowRoot" Margin="0,0,0,4" CornerRadius="{DynamicResource InputCornerRadius}" BorderThickness="1"
             Style="{StaticResource RowRootStyle}">
         <DockPanel>
-            <Rectangle x:Name="StatusRail" DockPanel.Dock="Left" Width="3" Style="{StaticResource StatusRailStyle}"/>
+            <Rectangle x:Name="StatusRail" DockPanel.Dock="Left" Width="3" Margin="0,3" RadiusX="1.5" RadiusY="1.5" Style="{StaticResource StatusRailStyle}"/>
             <Grid Margin="10,7">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -101,7 +103,7 @@
                                   Visibility="{Binding DataContext.HasStreams, ElementName=RowRoot, Converter={StaticResource BoolToVisibility}}"/>
                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SpeedDisplay}" Margin="8,4,0,8"
                            HorizontalAlignment="Right" TextAlignment="Right"
-                           Style="{DynamicResource AccentTextStyle}" FontSize="12"/>
+                           Style="{DynamicResource AccentTextStyle}" Foreground="{DynamicResource LiveBrush}" FontSize="12"/>
 
                 <!-- Progress fill follows the rail's status colour (failed red, done green, cancelled dim).
                      It keeps the theme's implicit ProgressBar style, so a theme switch restyles it. -->
@@ -109,6 +111,7 @@
                              Minimum="0" Maximum="100"
                              Foreground="{Binding Fill, ElementName=StatusRail}"
                              AutomationProperties.Name="Download progress"
+                             ui:Fx.IsLive="{Binding Status, Converter={StaticResource LiveStatus}}"
                              ToolTip="{Binding ProgressText}"
                              IsIndeterminate="{Binding IsIndeterminate}"
                              Value="{Binding ProgressPercent, FallbackValue=0}"/>

@@ -264,7 +264,8 @@ public partial class StreamMatrixRenderTests
             .Replace("Source=\"UI/Themes/", "Source=\"pack://application:,,,/GlDrive;component/UI/Themes/")
             .Replace("<ResourceDictionary>",
                 "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
-                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">", StringComparison.Ordinal);
+                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" " +
+                "xmlns:ui=\"clr-namespace:GlDrive.UI;assembly=GlDrive\">", StringComparison.Ordinal);
         return (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(dict);
     }
 

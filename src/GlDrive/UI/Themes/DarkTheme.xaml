@@ -82,4 +82,14 @@
     <SolidColorBrush x:Key="StreamUsageTrackBrush" Color="#2A2A2A"/>
     <SolidColorBrush x:Key="StreamChipBackgroundBrush" Color="#14FFFFFF"/>
     <FontFamily x:Key="StreamMonoFontFamily">Cascadia Mono, Consolas, monospace</FontFamily>
+    <!-- In-flight activity (transfers, races) and the indicator-lamp palette. Keys must exist in every theme. -->
+    <SolidColorBrush x:Key="LiveBrush" Color="#64B5F6"/>
+    <SolidColorBrush x:Key="LiveSubtleBrush" Color="#16283A"/>
+    <SolidColorBrush x:Key="LampOkBrush" Color="#5FD68A"/>
+    <SolidColorBrush x:Key="LampLiveBrush" Color="#64B5F6"/>
+    <SolidColorBrush x:Key="LampWarnBrush" Color="#FFB74D"/>
+    <SolidColorBrush x:Key="LampBadBrush" Color="#FF5F5C"/>
+    <SolidColorBrush x:Key="LampOffBrush" Color="#4A4A4A"/>
+    <CornerRadius x:Key="LampCornerRadius">8</CornerRadius>
+    <FontFamily x:Key="ShellFontFamily">Segoe UI</FontFamily>
 </ResourceDictionary>

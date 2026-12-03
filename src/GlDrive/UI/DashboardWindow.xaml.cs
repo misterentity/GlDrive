@@ -511,6 +511,8 @@ public partial class DashboardWindow : Window
         if (tc.SelectedItem is not TabItem tab) return;
         var header = GetTabName(tab);
         UpdateSectionHeading(header);
+        // The new screen settles in with a short fade; skipped when Windows animations are off.
+        Fx.FadeIn(MainTabControl.Template?.FindName("PART_SelectedContentHost", MainTabControl) as UIElement, 0.35);
         // Rendering demo screens must not initialize network clients or load private logs.
         if (_demoMode) return;
         var vm = DataContext as DashboardViewModel;

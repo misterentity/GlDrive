@@ -163,6 +163,13 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
         get => _txRateDisplay;
         set { if (_txRateDisplay == value) return; _txRateDisplay = value; OnPropertyChanged(); }
     }
+    // Drives the RACES indicator lamp in the status strip.
+    private int _activeRaceCount;
+    public int ActiveRaceCount
+    {
+        get => _activeRaceCount;
+        set { if (_activeRaceCount == value) return; _activeRaceCount = value; OnPropertyChanged(); }
+    }
     public double TelemetryCpuPercent
     {
         get => _telemetryCpuPercent;
@@ -452,6 +459,7 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
         // perspective. Spread runs server-to-server FXP so "out" here means
         // bytes the spread engine is pushing to peer destinations.
         double txBytesPerSec = 0;
+        var activeRaces = 0;
         try
         {
             var spread = _serverManager.Spread;
@@ -459,6 +467,7 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
             {
                 foreach (var job in spread.ActiveJobs)
                 {
+                    activeRaces++;
                     foreach (var s in job.Sites.Values)
                         if (!s.IsSource) txBytesPerSec += s.SpeedBps;
                 }
@@ -469,6 +478,7 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
         var rxMb = rxBytesPerSec / (1024.0 * 1024.0);
         var txMb = txBytesPerSec / (1024.0 * 1024.0);
 
+        ActiveRaceCount = activeRaces;
         RxRateDisplay = $"{rxMb:0.0} MiB/s";
         TxRateDisplay = $"{txMb:0.0} MiB/s";
 

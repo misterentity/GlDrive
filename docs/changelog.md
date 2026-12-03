@@ -12,6 +12,25 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.44 — Light theme refresh (2026-12-03)
+
+- Light is now the default theme for new installs, and an unrecognised theme name falls back
+  to it. Existing settings are left alone.
+- Indicator lamps: a SERVERS / DOWNLOADS / RACES / IRC / HEALTH strip in the status bar, a
+  health lamp beside the logo, and lamps on stat cards, server rows, mount cards and race cards.
+- Work in flight (downloads, races, live rates, CPU and pool meters) is drawn in a separate
+  "live" colour. Red now means brand, selection or failure only.
+- Motion: breathing lamps, a moving highlight on active progress bars, animated hover and
+  selection on buttons, tabs and the sidebar, and a short fade when switching screens. All of it
+  stays still when Windows animation effects are turned off.
+- CPU, connection and pool meters are LED-segment bars in every theme; panels, cards, chips and
+  toolbars have rounded corners in Light and Dark.
+- Fixes: text boxes were padded twice (10px taller than the buttons and lists beside them);
+  the Settings server list clipped its headers and rows; the selected sidebar tab made all of
+  its page's text semi-bold; toolbar buttons stretched to the toolbar height; the wishlist
+  Status column cut off "Completed"; the cast button's tooltip never appeared.
+- `--screenshots` now also writes `binding-errors.txt` and a mid-animation Downloads frame.
+
 ## v3.20.27 — November 23, 2026
 
 Site statistics now receive their full command timeout after borrowing a connection.

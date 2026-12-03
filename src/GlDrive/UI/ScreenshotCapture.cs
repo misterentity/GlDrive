@@ -22,6 +22,12 @@ internal static class ScreenshotCapture
             outputRoot = Path.Combine(outputRoot, themeOverride);
         using var artifacts = new RenderArtifactSession(outputRoot, outputDirectory);
         _artifacts = artifacts;
+        // A binding that names a property the view model lacks fails silently at runtime; rendering
+        // every screen is the cheapest place to catch them, so they are written next to the images.
+        var bindingErrors = new BindingErrorListener();
+        System.Diagnostics.PresentationTraceSources.Refresh();
+        System.Diagnostics.PresentationTraceSources.DataBindingSource.Switch.Level = System.Diagnostics.SourceLevels.Error;
+        System.Diagnostics.PresentationTraceSources.DataBindingSource.Listeners.Add(bindingErrors);
         try
         {
             // Apply the user's saved theme before capturing. Without this, screenshots
@@ -32,7 +38,7 @@ internal static class ScreenshotCapture
             // brushes / effects / control templates that the actual running app
             // uses. The 'screenshots show the old UI' complaint was this mismatch.
             var themeName = themeOverride ?? config.Downloads.Theme;
-            if (string.IsNullOrEmpty(themeName)) themeName = "Cyberpunk";
+            if (string.IsNullOrEmpty(themeName)) themeName = "Light";
             try { ThemeManager.ApplyTheme(themeName); }
             catch (Exception ex) { Serilog.Log.Debug(ex, "Screenshot: theme apply failed (non-fatal)"); }
 
@@ -44,9 +50,32 @@ internal static class ScreenshotCapture
             CaptureDashboard(demoConfig);
             CaptureSettings(demoConfig);
             CaptureUtilityWindows(demoConfig);
+            artifacts.Write("binding-errors.txt", stream =>
+            {
+                using var writer = new StreamWriter(stream, leaveOpen: true);
+                writer.Write(bindingErrors.Report());
+            });
             artifacts.Complete();
         }
-        finally { _artifacts = null; }
+        finally
+        {
+            System.Diagnostics.PresentationTraceSources.DataBindingSource.Listeners.Remove(bindingErrors);
+            _artifacts = null;
+        }
+    }
+
+    private sealed class BindingErrorListener : System.Diagnostics.TraceListener
+    {
+        private readonly Dictionary<string, int> _seen = new();
+        public override void Write(string? message) { }
+        public override void WriteLine(string? message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            _seen[message] = _seen.GetValueOrDefault(message) + 1;
+        }
+        public string Report() => _seen.Count == 0
+            ? "No binding errors." + Environment.NewLine
+            : string.Join(Environment.NewLine, _seen.OrderByDescending(p => p.Value).Select(p => $"{p.Value}x {p.Key}")) + Environment.NewLine;
     }
 
     private static AppConfig BuildDemoConfig()
@@ -186,6 +215,13 @@ internal static class ScreenshotCapture
                 dashboard.UpdateLayout();
                 DoEvents();
                 RenderToFile(dashboard, $"dashboard-{file}.png");
+            }
+            // A second Downloads frame, taken a moment later: lamps, the progress sweep and the
+            // sidebar marker are animated, and this is the only capture that shows them mid-motion.
+            if (SelectTabByHeader(tabControl, "Downloads"))
+            {
+                PumpFor(TimeSpan.FromMilliseconds(700));
+                RenderToFile(dashboard, "dashboard-downloads-motion.png");
             }
         }
 
@@ -765,6 +801,15 @@ internal static class ScreenshotCapture
             if (result != null) return result;
         }
         return null;
+    }
+
+    private static void PumpFor(TimeSpan duration)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = duration };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
     }
 
     private static void DoEvents()

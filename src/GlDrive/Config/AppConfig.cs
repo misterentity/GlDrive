@@ -272,7 +272,7 @@ public class DownloadConfig
     /// <summary>Multi-stream / multi-network download settings (plexo-style). Downloads only — never FXP.</summary>
     public MultiStreamConfig MultiStream { get; set; } = new();
     public bool PlaySoundOnComplete { get; set; }
-    public string Theme { get; set; } = "Cyberpunk";
+    public string Theme { get; set; } = "Light";
     public bool CyberpunkPromoted { get; set; }
 }
 

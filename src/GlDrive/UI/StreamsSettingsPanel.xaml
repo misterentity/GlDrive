@@ -187,7 +187,7 @@
                     <ItemsControl ItemsSource="{Binding Networks}" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type ui:NetworkRowViewModel}">
-                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="0" Padding="10" Margin="0,0,0,8">
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource InputCornerRadius}" Padding="10" Margin="0,0,0,8">
                                     <StackPanel>
                                         <DockPanel Margin="0,0,0,8">
                                             <TextBlock x:Name="ConnectionState" DockPanel.Dock="Right" Text="Offline" FontSize="12"

@@ -21,7 +21,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ui:FilterChip">
-                    <Border x:Name="bd" Padding="{TemplateBinding Padding}" BorderThickness="1"
+                    <Border x:Name="bd" Padding="{TemplateBinding Padding}" BorderThickness="1" CornerRadius="{DynamicResource InputCornerRadius}"
                             Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                             SnapsToDevicePixels="True">
                         <StackPanel Orientation="Horizontal">
