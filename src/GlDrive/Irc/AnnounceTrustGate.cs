@@ -45,6 +45,22 @@ public sealed class AnnounceTrustGate
         get { lock (_lock) return _channels.Values.Sum(c => c.Plaintext); }
     }
 
+    /// <summary>
+    /// Whether a line's sender is authenticated, for telemetry that feeds the agent. No logging
+    /// or counting. A plaintext line on a keyed channel counts until enforcement is switched on,
+    /// matching what <see cref="Admit"/> lets through.
+    /// </summary>
+    public bool IsAuthenticated(string channel, bool wasEncrypted, bool senderConfigured)
+    {
+        try
+        {
+            if (senderConfigured) return true;
+            if (!_channelIsKeyed(channel)) return false;
+            return wasEncrypted || !_requireEncrypted();
+        }
+        catch { return true; }
+    }
+
     /// <summary>False when the line must be ignored. Never throws: it runs on the IRC read loop.</summary>
     public bool Admit(string channel, bool wasEncrypted, bool senderConfigured)
     {

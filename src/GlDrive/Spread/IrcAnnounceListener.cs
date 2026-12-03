@@ -165,7 +165,8 @@ public class IrcAnnounceListener : IDisposable
                         BotNick = message.Nick ?? "",
                         Message = message.Text.Length > 512 ? message.Text[..512] : message.Text,
                         NearestRulePattern = near,
-                        NearestRuleDistance = dist
+                        NearestRuleDistance = dist,
+                        TrustedSender = Trust?.IsAuthenticated(target, message.WasEncrypted, senderConfigured) ?? true
                     });
             }
             catch (Exception ex) { Log.Debug(ex, "AnnounceNoMatch emit failed"); }
