@@ -247,7 +247,7 @@ public sealed class AgentRunner : IDisposable
             catch (Exception ex)
             {
                 status = "failed-pre-run-snapshot";
-                try { File.WriteAllText(briefPath, $"# Agent run failed — snapshot\n\n```\n{ex}\n```\n"); } catch { }
+                try { GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath, $"# Agent run failed — snapshot\n\n```\n{ex}\n```\n"); } catch { }
                 Log.Warning(ex, "AgentRunner pre-run snapshot failed");
                 return;
             }
@@ -267,13 +267,13 @@ public sealed class AgentRunner : IDisposable
             catch (Exception ex)
             {
                 status = "failed-config-read";
-                try { File.WriteAllText(briefPath, $"# Agent run failed — config read\n\n```\n{ex}\n```\n"); } catch { }
+                try { GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath, $"# Agent run failed — config read\n\n```\n{ex}\n```\n"); } catch { }
                 return;
             }
             if (configNode is null)
             {
                 status = "failed-config-parse";
-                try { File.WriteAllText(briefPath, "# Agent run failed — config is null\n"); } catch { }
+                try { GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath, "# Agent run failed — config is null\n"); } catch { }
                 return;
             }
 
@@ -289,7 +289,7 @@ public sealed class AgentRunner : IDisposable
                 status = "no-api-key";
                 try
                 {
-                    File.WriteAllText(briefPath,
+                    GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath,
                         "# Agent run skipped\n\nNo OpenRouter API key configured. Set one via Settings → Downloads → OpenRouter API key.\n");
                 }
                 catch { }
@@ -318,7 +318,7 @@ public sealed class AgentRunner : IDisposable
                 }
                 try
                 {
-                    File.WriteAllText(briefPath,
+                    GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath,
                         $"# Agent run failed\n\nReason: {status}\n\n" +
                         AgentClient.DescribeFailureForOperator(outcome.ErrorMessage, outcome.ErrorBody) + "\n");
                 }
@@ -350,13 +350,15 @@ public sealed class AgentRunner : IDisposable
                     try { _audit.MarkUndone(original.RunId, original.Target, "automatic-regression-revert"); }
                     catch { Log.Warning("Regression revert was saved; audit resolution could not be persisted"); }
             }
+            try { _audit.PrunePending(DateTime.UtcNow); }
+            catch (Exception ex) { Log.Warning(ex, "Pending agent proposals could not be pruned"); }
             _memo.Save(outcome.Result.MemoUpdate);
 
             var footer =
                 $"\n\n---\n_Tokens: {outcome.InputTokens} in / {outcome.OutputTokens} out — est. ${outcome.EstimatedCostUsd:F3}_\n" +
                 $"_Applied: {applyReport.Applied} / Rejected: {applyReport.Rejected} ({(dryRun ? "DRY RUN" : "live")})_\n" +
                 $"_Suggestions: {suggestionReport.Applied + suggestionReport.Rejected}_\n";
-            try { File.WriteAllText(briefPath, ComposeBrief(cfg.Agent.AccountabilityEnabled
+            try { GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath, ComposeBrief(cfg.Agent.AccountabilityEnabled
                 ? AccountabilityReview.Report(auditRows, reviewedRows) : outcome.Result.BriefMarkdown, footer)); } catch { }
 
             _lastRunUtc = DateTime.UtcNow;
@@ -372,7 +374,7 @@ public sealed class AgentRunner : IDisposable
             Log.Warning(ex, "AgentRunner partial-failure");
             _consecutiveFailedRuns++;
             status = "partial-failure";
-            try { File.WriteAllText(briefPath, $"# Agent partial failure\n\n```\n{ex}\n```\n"); } catch { }
+            try { GlDrive.Util.SecureFile.WriteAllTextRestricted(briefPath, $"# Agent partial failure\n\n```\n{ex}\n```\n"); } catch { }
         }
         finally
         {

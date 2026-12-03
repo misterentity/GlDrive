@@ -161,10 +161,10 @@ public sealed class ChangeApplier
                             Log.Warning("Winner evidence unavailable ({Failure}); priority and role changes require measured coverage", ex.GetType().Name);
                         }
                     }
-                    validationContext = new ChangeValidationContext(winnerEvidence, explicitUndo);
+                    validationContext = new ChangeValidationContext(winnerEvidence, explicitUndo, explicitOperator);
                 }
                 var vr = _validators[change.Category].Validate(change, config,
-                    validationContext ?? new ChangeValidationContext(explicitUndo: explicitUndo));
+                    validationContext ?? new ChangeValidationContext(explicitUndo: explicitUndo, operatorApproved: explicitOperator));
                 if (!vr.Ok)
                 {
                     reject = vr.RejectionReason ?? "invariant-failed";
@@ -182,7 +182,7 @@ public sealed class ChangeApplier
                             var projection = System.Text.Json.JsonSerializer.Deserialize<GlDrive.Config.AppConfig>(beforeProjection,
                                 new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })!;
                             var projected = _validators[change.Category].Validate(change, projection,
-                                validationContext ?? new ChangeValidationContext(explicitUndo: explicitUndo));
+                                validationContext ?? new ChangeValidationContext(explicitUndo: explicitUndo, operatorApproved: explicitOperator));
                             if (!projected.Ok) reject = projected.RejectionReason ?? "invariant-failed";
                             else
                             {
@@ -209,6 +209,11 @@ public sealed class ChangeApplier
                         }
                         catch { reject = "impact-preview-unavailable"; }
                     }
+                    // Unattended only with proof: complete replay evidence, real samples, nothing
+                    // newly matched. A disabled or empty replay is not proof.
+                    if (reject == null && vr.NeedsApprovalUnlessNarrowing && !explicitOperator && !explicitUndo
+                        && impact is not { RejectionReason: null, CompleteEvidence: true, Samples: > 0, Widened: 0 })
+                        reject = PendingApproval.Reason;
                     if (reject != null) goto Rejected;
                     cancellationToken.ThrowIfCancellationRequested();
                     bool mutationOk = true;
@@ -280,7 +285,10 @@ public sealed class ChangeApplier
                 RunId = runId,
                 Category = change.Category,
                 Target = change.Target,
-                Before = AuditProposedValue(change.Target, change.Before),
+                // Approval later re-checks this, so it must be the value that was live, not the
+                // model's claim about it.
+                Before = AuditProposedValue(change.Target, reject == PendingApproval.Reason
+                    ? LiveValue(change.Target, config) ?? change.Before : change.Before),
                 After = AuditProposedValue(change.Target, change.After),
                 Reasoning = change.Reasoning,
                 EvidenceRef = change.EvidenceRef,
@@ -352,6 +360,17 @@ public sealed class ChangeApplier
         ConfigSecretPointers.IsSecret(target)
             ? ConfigSecretPointers.Mask(value is null ? null : JsonSerializer.Serialize(value))
             : value;
+
+    private static object? LiveValue(string target, GlDrive.Config.AppConfig config)
+    {
+        if (target.EndsWith("/-", StringComparison.Ordinal)) return null;
+        try
+        {
+            return SerializeConfig(config) is { } json
+                ? AuditValue(JsonNode.Parse(json)!, ConfigTarget(target, config)) : null;
+        }
+        catch { return null; }
+    }
 
     private static string? SerializeConfig(GlDrive.Config.AppConfig config)
     {

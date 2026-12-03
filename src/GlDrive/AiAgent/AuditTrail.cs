@@ -39,9 +39,16 @@ public class AuditRow
         && !RunId.StartsWith("manual-", StringComparison.Ordinal) && !RunId.StartsWith("mcp-", StringComparison.Ordinal)
         && !RunId.StartsWith("undo-", StringComparison.Ordinal) && RunId != "simulation";
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsSuggestion => !WasApplied && !Undone && RejectionReason is not ("frozen" or "malformed" or "secret-target");
+    public bool IsSuggestion => !WasApplied && !Undone && RejectionReason is not ("frozen" or "malformed" or "secret-target")
+        && !IsExpiredPending;
+    /// <summary>Held for a person's decision; applied through the same validator on approval.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Status => Undone ? "Resolved" : WasApplied ? "Applied" : Applied ? "Preview" : "Rejected";
+    public bool IsPendingApproval => !Applied && !Undone && RejectionReason == PendingApproval.Reason;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsExpiredPending => IsPendingApproval && PendingApproval.IsExpired(Ts, DateTime.UtcNow);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Status => Undone ? "Resolved" : WasApplied ? "Applied" : Applied ? "Preview"
+        : IsPendingApproval ? "Needs approval" : "Rejected";
 }
 
 public class AuditTrail
@@ -147,6 +154,28 @@ public class AuditTrail
             ? row.Id == id
             : row.Id == null && row.RunId == suggestion.RunId && row.Target == suggestion.Target
                 && row.Category == suggestion.Category && row.Ts == suggestion.Ts), reason);
+
+    /// <summary>
+    /// Closes pending proposals that are expired, repeated by a newer identical proposal, or
+    /// beyond the newest <paramref name="cap"/>. Closed rows stay in the trail as resolved.
+    /// </summary>
+    internal int PrunePending(DateTime nowUtc, int cap = PendingApproval.MaxOpen)
+    {
+        static string Key(AuditRow r) => r.Id ?? $"{r.RunId}|{r.Target}|{r.Ts}";
+        var close = new Dictionary<string, string>();
+        var seen = new HashSet<string>();
+        var kept = 0;
+        foreach (var row in ReadAll().Where(r => r.IsPendingApproval).Reverse().ToList())
+        {
+            var proposal = $"{row.Category}|{row.Target}|{(row.After is null ? "null" : JsonSerializer.Serialize(row.After))}";
+            if (PendingApproval.IsExpired(row.Ts, nowUtc)) close[Key(row)] = "pending-expired";
+            else if (!seen.Add(proposal)) close[Key(row)] = "pending-superseded";
+            else if (++kept > cap) close[Key(row)] = "pending-cap";
+        }
+        foreach (var reason in close.Values.Distinct().ToList())
+            MarkResolved(r => r.IsPendingApproval && close.GetValueOrDefault(Key(r)) == reason, reason);
+        return close.Count;
+    }
 
     public virtual void RecordOutcomes(IReadOnlyDictionary<string, AgentOutcome> outcomes)
     {

@@ -30,14 +30,17 @@ public sealed class AgentMutationIntegrityTests : IDisposable
         Category = category, Target = target, Before = before, After = after, Confidence = 0.99,
     };
 
-    private List<AuditRow> Apply(AppConfig cfg, AgentChange[] changes, bool configOnly = true, FreezeStore? freeze = null)
+    // approved: the change classes that widen automatic behaviour apply only on a person's decision
+    // (AgentHardeningTests); these tests are about targets and audit values, so they approve.
+    private List<AuditRow> Apply(AppConfig cfg, AgentChange[] changes, bool configOnly = true, FreezeStore? freeze = null,
+        bool approved = false)
     {
         var rows = new List<AuditRow>();
         new ChangeApplier(new IChangeValidator[]
         {
             new PoolSizingValidator(), new PriorityValidator(), new RequestFillerValidator(), new SkiplistValidator(),
         }, freeze ?? new FreezeStore(_dir), new AuditTrail(_dir), MeasuredWinnerEvidence.ForConfig)
-            .Apply(changes, cfg, cfg.Agent, "test", dryRun: false, rows.Add, configOnly);
+            .Apply(changes, cfg, cfg.Agent, "test", dryRun: false, rows.Add, configOnly, explicitOperator: approved);
         return rows;
     }
 
@@ -129,7 +132,8 @@ public sealed class AgentMutationIntegrityTests : IDisposable
         cfg.Servers[0].Irc.RequestFiller.Pattern = "old";
         cfg.Servers[0].Irc.RequestFiller.Channel = "#old";
         var row = Assert.Single(Apply(cfg,
-            [Change(AgentCategories.RequestFiller, $"/servers/site-a/irc/requestFiller/{field}", before, after)]));
+            [Change(AgentCategories.RequestFiller, $"/servers/site-a/irc/requestFiller/{field}", before, after)],
+            approved: field != "enabled"));
         Assert.True(row.Applied, row.RejectionReason);
         var value = JsonSerializer.SerializeToElement(cfg.Servers[0].Irc.RequestFiller,
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }).GetProperty(field);
@@ -143,7 +147,7 @@ public sealed class AgentMutationIntegrityTests : IDisposable
         cfg.Servers[0].Irc.RequestFiller.Pattern = @"OLD (?<release>\S+)";
         var row = Assert.Single(Apply(cfg,
             [Change(AgentCategories.RequestFiller, "/servers/site-a/irc/requestFiller/pattern",
-                @"OLD (?<release>\S+)", @"NEW (?<release>\S+)")]));
+                @"OLD (?<release>\S+)", @"NEW (?<release>\S+)")], approved: true));
         Assert.True(row.Applied, row.RejectionReason);
         Assert.Equal(@"NEW (?<release>\S+)", cfg.Servers[0].Irc.RequestFiller.Pattern);
     }
@@ -207,7 +211,7 @@ public sealed class AgentMutationIntegrityTests : IDisposable
         Assert.Equal("new", JsonSerializer.SerializeToElement(append.After).GetProperty("pattern").GetString());
         cfg.Servers[0].SpreadSite.Skiplist.Add(new SkiplistRule { Pattern = "neighbor" });
         var delete = Assert.Single(Apply(cfg,
-            [Change(AgentCategories.Skiplist, "/servers/site-a/spread/skiplistRules/0", append.After, null)]));
+            [Change(AgentCategories.Skiplist, "/servers/site-a/spread/skiplistRules/0", append.After, null)], approved: true));
         Assert.True(delete.Applied, delete.RejectionReason);
         Assert.Equal("new", JsonSerializer.SerializeToElement(delete.Before).GetProperty("pattern").GetString());
         Assert.Null(delete.After);
@@ -250,7 +254,7 @@ public sealed class AgentMutationIntegrityTests : IDisposable
         var cfg = Config();
         cfg.Servers[0].Irc.RequestFiller.Channel = "#old";
         var row = Assert.Single(Apply(cfg,
-            [Change(AgentCategories.RequestFiller, "/servers/site-a/irc/requestFiller/channel", "#old", null)]));
+            [Change(AgentCategories.RequestFiller, "/servers/site-a/irc/requestFiller/channel", "#old", null)], approved: true));
         Assert.True(row.Applied, row.RejectionReason);
         Assert.Equal("", cfg.Servers[0].Irc.RequestFiller.Channel);
         Assert.Equal("", JsonSerializer.SerializeToElement(row.After).GetString());

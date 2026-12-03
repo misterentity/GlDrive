@@ -27,8 +27,8 @@ public sealed class SectionMappingValidator : IChangeValidator
         if (after is null) return new(false, "after-null", null);
 
         // Validate trigger regex compiles
-        try { _ = new Regex(after.TriggerRegex ?? ""); }
-        catch { return new(false, "trigger-bad-regex", null); }
+        if (RegexVetting.Check(after.TriggerRegex, RegexOptions.IgnoreCase) is { } bad)
+            return new(false, bad == RegexVetting.Invalid ? "trigger-bad-regex" : bad, null);
 
         // Resolve the target site at validate time so we can confirm the proposed mapping
         // actually points at a section the site has. A site of null means we can't verify
@@ -81,8 +81,8 @@ public sealed class SectionMappingValidator : IChangeValidator
             ? el.GetString() ?? ""
             : change.After?.ToString() ?? "";
         if (string.IsNullOrWhiteSpace(trigger)) return new(false, "after-null", null);
-        try { _ = new Regex(trigger); }
-        catch { return new(false, "trigger-bad-regex", null); }
+        if (RegexVetting.Check(trigger, RegexOptions.IgnoreCase) is { } bad)
+            return new(false, bad == RegexVetting.Invalid ? "trigger-bad-regex" : bad, null);
 
         var site = resolver(config);
         if (site is not null)
