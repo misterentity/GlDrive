@@ -98,24 +98,56 @@ public class IrcLineRedactorTests
         Assert.Equal("MODE #chan1 +nt", IrcLineRedactor.Redact("MODE #chan1 +nt"));
     }
 
-    // ---- ordinary traffic must stay readable, or the trace is useless ------
+    // ---- protocol traffic must stay readable, or the trace is useless ------
 
     [Fact]
-    public void Ordinary_chat_and_announces_are_not_redacted()
+    public void Protocol_traffic_is_not_redacted()
     {
-        const string announce = ":sited!bot@site PRIVMSG #chan1 :NEW RELEASE: -GAMES- HELL.GALAXY-RUNE by sitea";
-        Assert.Equal(announce, IrcLineRedactor.Redact(announce));
-
-        Assert.Equal("PRIVMSG #chan1 :hello there", IrcLineRedactor.Redact("PRIVMSG #chan1 :hello there"));
         Assert.Equal("PING :1786600000", IrcLineRedactor.Redact("PING :1786600000"));
         Assert.Equal("NICK user0", IrcLineRedactor.Redact("NICK user0"));
+        Assert.Equal(":user0!u@host JOIN :#chan1", IrcLineRedactor.Redact(":user0!u@host JOIN :#chan1"));
+        const string serverNotice = ":irc.chat.example.net NOTICE * :*** Looking up your hostname...";
+        Assert.Equal(serverNotice, IrcLineRedactor.Redact(serverNotice));
     }
 
     [Fact]
     public void A_bare_verb_with_no_argument_is_not_treated_as_a_credential()
     {
         // "did you identify?" carries nothing — masking it would train people to ignore the mask.
-        Assert.Equal("PRIVMSG #chan1 :identify", IrcLineRedactor.Redact("PRIVMSG #chan1 :identify"));
+        Assert.Equal("PRIVMSG #chan1 :<8 chars>", IrcLineRedactor.Redact("PRIVMSG #chan1 :identify"));
+    }
+
+    // ---- message text: PM history is encrypted at rest, so the trace keeps length only ----
+
+    [Theory]
+    [InlineData(":user0!u@host PRIVMSG me :a private remark", ":user0!u@host PRIVMSG me :<16 chars>")]
+    [InlineData(":user0!u@host NOTICE me :a private remark", ":user0!u@host NOTICE me :<16 chars>")]
+    [InlineData("PRIVMSG #chan1 :hello there", "PRIVMSG #chan1 :<11 chars>")]
+    [InlineData("privmsg user0 :hello there", "privmsg user0 :<11 chars>")]
+    [InlineData("PRIVMSG user0 hello", "PRIVMSG user0 :<5 chars>")]
+    [InlineData("NOTICE user0 :hello there", "NOTICE user0 :<11 chars>")]
+    [InlineData(":bot0!bot@site PRIVMSG #chan1 :NEW RELEASE: -GAMES- Some.Release-GRP by user0", ":bot0!bot@site PRIVMSG #chan1 :<46 chars>")]
+    [InlineData("PRIVMSG user0 :\u0001ACTION waves\u0001", "PRIVMSG user0 :<14 chars>")]
+    [InlineData("PRIVMSG user0", "PRIVMSG user0")]
+    public void Message_text_is_reduced_to_its_length(string line, string expected)
+        => Assert.Equal(expected, IrcLineRedactor.Redact(line.Replace("\\u0001", "\u0001")));
+
+    [Theory]
+    [InlineData("PRIVMSG #chan1 :+OK abcdefghijkl", "PRIVMSG #chan1 :+OK <12 chars>")]
+    [InlineData(":user0!u@host PRIVMSG me :+OK *abcdefghijkl==", ":user0!u@host PRIVMSG me :+OK *<14 chars>")]
+    [InlineData(":user0!u@host NOTICE me :DH1080_INIT abcdefgh CBC", ":user0!u@host NOTICE me :DH1080_INIT <12 chars>")]
+    [InlineData("NOTICE user0 :DH1080_FINISH abcdefgh", "NOTICE user0 :DH1080_FINISH <8 chars>")]
+    public void The_fish_prefix_stays_visible(string line, string expected)
+        => Assert.Equal(expected, IrcLineRedactor.Redact(line));
+
+    [Theory]
+    [InlineData(":user0!u@host PRIVMSG me :a private remark")]
+    [InlineData("PRIVMSG #chan1 :+OK *abcdefghijkl==")]
+    [InlineData("PRIVMSG NickServ :identify hunter2")]
+    public void Redacting_a_redacted_line_changes_nothing(string line)
+    {
+        var once = IrcLineRedactor.Redact(line);
+        Assert.Equal(once, IrcLineRedactor.Redact(once));
     }
 
     // ---- fail closed --------------------------------------------------------

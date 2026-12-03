@@ -17,6 +17,11 @@ namespace GlDrive.Irc;
 /// command have we seen leak" — an enumeration of observed cases is what left the gap
 /// (same failure shape as the zipscript sidecar filter, v3.10.44).
 ///
+/// PRIVMSG and NOTICE text is not a credential but is private: PM history is DPAPI-encrypted
+/// and FiSH channels are encrypted on the wire, so the trace keeps command, target and payload
+/// length only. The FiSH "+OK" / "+OK *" prefix and the DH1080 verb stay visible because they
+/// are what an IRC fault is diagnosed from.
+///
 /// Redaction is applied to the LOGGED copy only; the line sent to the server is untouched.
 /// </summary>
 internal static class IrcLineRedactor
@@ -77,6 +82,9 @@ internal static class IrcLineRedactor
             if (cmdIndex >= parts.Length) return line;
 
             var command = parts[cmdIndex];
+            if (IsMessageCommand(command) && !IsServerNotice(parts, cmdIndex))
+                return RedactMessage(parts, cmdIndex, trailing);
+
             var sb = new StringBuilder();
             for (var i = 0; i <= cmdIndex; i++)
             {
@@ -149,6 +157,40 @@ internal static class IrcLineRedactor
             if (token.IndexOf('k', StringComparison.OrdinalIgnoreCase) > 0) return i;
         }
         return -1;
+    }
+
+    // ":irc.example.net NOTICE * :*** Looking up your hostname" is connection diagnostics, not chat.
+    private static bool IsServerNotice(string[] parts, int cmdIndex) =>
+        cmdIndex == 1 && parts[1].Equals("NOTICE", StringComparison.OrdinalIgnoreCase)
+        && parts[0].IndexOf('!') < 0 && parts[0].IndexOf('@') < 0;
+
+    private static readonly string[] DiagnosticPrefixes = ["+OK *", "+OK ", "DH1080_INIT ", "DH1080_FINISH "];
+
+    private static string RedactMessage(string[] parts, int cmdIndex, string? trailing)
+    {
+        var targetIndex = cmdIndex + 1;
+        // "PRIVMSG bob hello" — without a trailing parameter the text is the last parameter.
+        var body = trailing ?? (parts.Length > targetIndex + 1 ? string.Join(' ', parts, targetIndex + 1, parts.Length - targetIndex - 1) : null);
+        var head = string.Join(' ', parts, 0, Math.Min(parts.Length, targetIndex + 1));
+        if (body == null) return head;
+        if (StartsWithCredentialVerb(body)) return $"{head} :{Mask}";
+        if (body == Mask || IsLengthSummary(body)) return $"{head} :{body}";
+
+        var prefix = "";
+        foreach (var candidate in DiagnosticPrefixes)
+            if (body.StartsWith(candidate, StringComparison.Ordinal)) { prefix = candidate; break; }
+        return $"{head} :{prefix}<{body.Length - prefix.Length} chars>";
+    }
+
+    // Diagnostic bundles pass already-redacted log lines through here again.
+    private static bool IsLengthSummary(string body)
+    {
+        var open = body.LastIndexOf('<');
+        if (open < 0 || !body.EndsWith(" chars>", StringComparison.Ordinal)) return false;
+        var digits = body.AsSpan(open + 1, body.Length - open - 8);
+        if (digits.IsEmpty || digits.ContainsAnyExceptInRange('0', '9')) return false;
+        var prefix = body[..open];
+        return prefix.Length == 0 || Array.IndexOf(DiagnosticPrefixes, prefix) >= 0;
     }
 
     private static bool IsMessageCommand(string command) =>
