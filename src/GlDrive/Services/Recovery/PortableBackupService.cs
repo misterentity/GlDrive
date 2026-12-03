@@ -293,6 +293,9 @@ public sealed class PortableBackupService
             var irc = server.Irc;
             yield return new("irc", server.Id, "", $"GlDrive:irc:{irc.Host}:{irc.Port}:{irc.Nick}", irc.Nick);
             if (c.Proxy is { } proxy) yield return new("proxy", server.Id, "", $"GlDrive:proxy:{proxy.Host}:{proxy.Port}:{proxy.Username}", proxy.Username);
+            // JOIN keys left settings for Credential Manager; FiSH keys travel in the Fish section.
+            foreach (var channel in irc.Channels.Select(ch => ch.Name).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase))
+                yield return new("irc-channel", server.Id, channel.ToLowerInvariant(), CredentialStore.ChannelKeyTarget(server.Id, channel), channel);
         }
         foreach (var service in new[] { "omdb", "tmdb", "openrouter", "plex" }.Concat(config.Alerts.Targets.Select(t => "alerts-" + t.Id)).Distinct())
             yield return new("api", "", service, "GlDrive:api:" + service, service);

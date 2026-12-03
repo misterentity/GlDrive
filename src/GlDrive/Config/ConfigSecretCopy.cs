@@ -8,8 +8,8 @@ using Serilog;
 namespace GlDrive.Config;
 
 /// <summary>
-/// First migration stage. Verified protected copies are recovery evidence, never a
-/// competing runtime source. Originals remain readable by older apps and MCP bridges.
+/// Verified protected copies are recovery evidence, never a competing runtime source.
+/// The originals have since moved out of settings into Credential Manager and the FiSH stores.
 /// </summary>
 internal sealed class ConfigSecretCopy
 {
@@ -27,7 +27,8 @@ internal sealed class ConfigSecretCopy
         _write = write ?? SecureFile.WriteAllTextRestricted;
     }
 
-    internal bool CopyAndVerify(AppConfig config)
+    /// <param name="channelKey">Resolves a key that has left settings; defaults to the settings field.</param>
+    internal bool CopyAndVerify(AppConfig config, Func<ServerConfig, IrcChannelConfig, string>? channelKey = null)
     {
         if (ConfigManager.ReadOnly || !config.DataStewardship.CopyConfigSecrets) return false;
         try
@@ -37,8 +38,10 @@ internal sealed class ConfigSecretCopy
                 entries.Add(new("control", "", "", config.ControlApi.Token));
             foreach (var server in config.Servers)
                 foreach (var channel in server.Irc.Channels)
-                    if (!string.IsNullOrEmpty(channel.Key))
-                        entries.Add(new("channel", server.Id, channel.Name, channel.Key));
+                {
+                    var key = channelKey?.Invoke(server, channel) ?? channel.Key;
+                    if (!string.IsNullOrEmpty(key)) entries.Add(new("channel", server.Id, channel.Name, key));
+                }
             // A structured identity preserves server/channel boundaries and JOIN-key syntax.
             var content = JsonSerializer.Serialize(entries.OrderBy(e => e.Kind, StringComparer.Ordinal)
                 .ThenBy(e => e.ServerId, StringComparer.Ordinal).ThenBy(e => e.Target, StringComparer.Ordinal));
@@ -71,7 +74,7 @@ internal sealed class ConfigSecretCopy
         catch
         {
             if (Interlocked.Exchange(ref _warned, 1) == 0)
-                Log.Warning("Protected configuration copy was unavailable; original secrets remain in settings; retrying next start");
+                Log.Warning("Protected configuration copy was unavailable; retrying next start");
             return false;
         }
     }

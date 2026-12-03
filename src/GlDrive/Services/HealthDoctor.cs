@@ -33,7 +33,7 @@ internal sealed record DoctorCertificate(string Id, string Endpoint, DateTime De
 internal sealed record DoctorContext(AppConfig Config, IReadOnlyList<DoctorServer> Servers,
     IReadOnlyList<DoctorDrive> Drives, IReadOnlyList<FrozenDoctorDecision> FrozenDecisions,
     IReadOnlyList<DoctorCertificate> Certificates, bool Partial = false, bool Bounded = false,
-    bool LocalFishRecoveryRequired = false);
+    bool LocalFishRecoveryRequired = false, IReadOnlyList<string>? PlaintextSecretCopies = null);
 
 /// <summary>Standing conditions only. None of these rules probes a service or changes a setting.</summary>
 internal static class HealthDoctor
@@ -59,6 +59,11 @@ internal static class HealthDoctor
             Add("fish-storage-recovery", "", "profile", "Warning", "Local FiSH key storage needs review",
                 "The startup storage check found preserved or unreadable key files, including stores for disabled or removed servers. Available keys remain usable.",
                 "Open the Recovery Center in Settings to review preserved files and restore missing keys. No connections are started by the storage check.");
+        if (context.PlaintextSecretCopies is { Count: > 0 } copies)
+            Add("settings-copies-with-secrets", "", "profile", "Warning", "Old settings copies still contain secrets",
+                $"{copies.Count} files in the settings folder hold a control API token, channel key or API key in plain text: " +
+                string.Join(", ", copies.Take(10)) + (copies.Count > 10 ? ", ..." : "") + ".",
+                "Current settings no longer store these values. Delete the copies once you no longer need them; the app never removes them.");
         if (string.Equals(logging, "Verbose", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(logging, "Debug", StringComparison.OrdinalIgnoreCase))
             Add("verbose", "", "disk", "Warning", "Verbose left on", $"Disk logging is explicitly set to {logging}; how long it has been enabled is unknown.",

@@ -182,6 +182,7 @@ public sealed class DiagnosticAutomation : IAutomationModule
         {
             foreach (var channel in server.Irc.Channels) Add(channel.Key);
             if (requireCompleteInventory) continue;
+            foreach (var channel in server.Irc.Channels) Add(CredentialStore.GetChannelKey(server.Id, channel.Name));
             Add(CredentialStore.GetPassword(server.Connection.Host, server.Connection.Port, server.Connection.Username));
             Add(CredentialStore.GetIrcPassword(server.Irc.Host, server.Irc.Port, server.Irc.Nick));
             if (server.Connection.Proxy is { } proxy) Add(CredentialStore.GetProxyPassword(proxy.Host, proxy.Port, proxy.Username));

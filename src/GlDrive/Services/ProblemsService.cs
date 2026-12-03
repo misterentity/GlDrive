@@ -222,7 +222,7 @@ public sealed class ProblemsService : IDisposable
             App.FreezeStore?.All ?? [], config);
         return new(config, servers, drives, frozen.Decisions,
             certificates.GetPendingDecisions().Take(HealthDoctor.MaxServers).Select(d => new DoctorCertificate(d.Id, d.HostPort, d.DetectedAtUtc, d.KeptRejected)).ToArray(),
-            paths.Length > 256 || frozen.Partial, frozen.Bounded, FishKeyRecovery.Snapshot.NeedsReview);
+            paths.Length > 256 || frozen.Partial, frozen.Bounded, FishKeyRecovery.Snapshot.NeedsReview, PlaintextSecretCopies.Found);
     }
 
     internal static IReadOnlyList<DoctorDrive> ReadDriveRoots(IEnumerable<string> paths)

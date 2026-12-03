@@ -1322,6 +1322,8 @@ public class IrcService : IDisposable
                 joinKey = ch.Key; // Regular IRC channel key
             }
         }
+        // Moved out of settings: the JOIN key is in Credential Manager, the FiSH key already in the store.
+        else joinKey = ChannelKeys.JoinKey(_serverConfig, ch);
 
         await _client.JoinAsync(ch.Name, joinKey);
     }

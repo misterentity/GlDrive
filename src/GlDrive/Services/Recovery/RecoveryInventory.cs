@@ -39,8 +39,8 @@ public static class RecoveryInventory
             }
             catch { rows.Add(new("Credential", label, "Unavailable", null, "Could not read credential metadata")); }
         }
-        rows.Add(new("Config secret", "Control API token", string.IsNullOrEmpty(config.ControlApi.Token) ? "Missing" : "Present",
-            null, "Original retained for older builds; age unknown"));
+        rows.Add(new("Credential", "Control API token", string.IsNullOrEmpty(config.ControlApi.Token) ? "Missing" : "Present",
+            null, "Kept in Credential Manager; age unknown"));
         foreach (var server in config.Servers)
         {
             Credential(server.Name + " / FTP", $"GlDrive:{server.Connection.Host}:{server.Connection.Port}:{server.Connection.Username}");
@@ -49,8 +49,15 @@ public static class RecoveryInventory
             if (server.Irc.Enabled)
                 Credential(server.Name + " / IRC", $"GlDrive:irc:{server.Irc.Host}:{server.Irc.Port}:{server.Irc.Nick}");
             foreach (var channel in server.Irc.Channels)
-                rows.Add(new("Config secret", server.Name + " / " + channel.Name,
-                    string.IsNullOrEmpty(channel.Key) ? "Missing" : "Present", null, "Original retained; age unknown"));
+            {
+                // FiSH keys are listed from the key store below; only a JOIN key is a credential.
+                if (!string.IsNullOrEmpty(channel.Key))
+                    rows.Add(new("Config secret", server.Name + " / " + channel.Name, "Present", null,
+                        "Still in settings; moves to protected storage at the next start"));
+                else if (!CredentialStore.AccessDisabled && CredentialStore.GetChannelKey(server.Id, channel.Name) != null)
+                    rows.Add(new("Credential", server.Name + " / " + channel.Name + " join key", "Present", null,
+                        "Age unknown; inventory never reveals values"));
+            }
             try
             {
                 var store = liveKeys?.Invoke(server.Id);

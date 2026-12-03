@@ -16,7 +16,8 @@ public sealed record ServerInfoShareOptions
 public sealed record ServerInfoSecrets(
     string? FtpPassword,
     string? IrcPassword,
-    IReadOnlyDictionary<string, FishKeyEntry>? FishKeys);
+    IReadOnlyDictionary<string, FishKeyEntry>? FishKeys,
+    IReadOnlyDictionary<string, string>? JoinKeys = null);
 
 /// <summary>Formats a site's BNC + IRCd details as short IRC lines for sending in a PM.</summary>
 public static class ServerInfoShare
@@ -47,8 +48,9 @@ public static class ServerInfoShare
             foreach (var channel in irc.Channels.Where(c => !string.IsNullOrWhiteSpace(c.Name)))
             {
                 var parts = new List<string>();
-                if (!string.IsNullOrWhiteSpace(channel.Key))
-                    parts.Add($"key: {channel.Key}");
+                var joinKey = !string.IsNullOrWhiteSpace(channel.Key) ? channel.Key : secrets.JoinKeys?.GetValueOrDefault(channel.Name);
+                if (!string.IsNullOrWhiteSpace(joinKey))
+                    parts.Add($"key: {joinKey}");
                 if (options.FishKeys && secrets.FishKeys != null
                     && secrets.FishKeys.TryGetValue(channel.Name, out var fish) && !string.IsNullOrEmpty(fish.Key))
                     parts.Add($"blowfish: {FormatFishKey(fish)}");

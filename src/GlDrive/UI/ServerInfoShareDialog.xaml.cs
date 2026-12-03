@@ -77,6 +77,7 @@ public partial class ServerInfoShareDialog : Window
     {
         string? ftpPassword = null, ircPassword = null;
         IReadOnlyDictionary<string, FishKeyEntry>? fish = null;
+        Dictionary<string, string>? joinKeys = null;
         try
         {
             var c = server.Connection;
@@ -87,12 +88,18 @@ public partial class ServerInfoShareDialog : Window
                 ircPassword = CredentialStore.GetIrcPassword(irc.Host, irc.Port, irc.Nick);
             if (options.Channels && options.FishKeys)
                 fish = _serverManager.GetIrcService(server.Id)?.KeyStore.GetAllKeys();
+            if (options.Channels)
+            {
+                joinKeys = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var channel in irc.Channels)
+                    if (CredentialStore.GetChannelKey(server.Id, channel.Name) is { Length: > 0 } key) joinKeys[channel.Name] = key;
+            }
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Server info share: failed to read secrets for {Server}", server.Name);
         }
-        return new ServerInfoSecrets(ftpPassword, ircPassword, fish);
+        return new ServerInfoSecrets(ftpPassword, ircPassword, fish, joinKeys);
     }
 
     private async void Send_Click(object sender, RoutedEventArgs e)
