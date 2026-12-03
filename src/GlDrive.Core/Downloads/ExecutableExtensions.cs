@@ -32,13 +32,22 @@ public static class ExecutableExtensions
             // disguise: a PE binary Explorer runs on double-click.
             ".ps1", ".psc1", ".hta", ".scr", ".pif",
 
+            // More script hosts: Windows Script Components (run via scrobj.dll) and the
+            // Monad-era PowerShell names that are still registered file types.
+            ".sct", ".wsc",
+            ".msh", ".msh1", ".msh2", ".mshxml", ".msh1xml", ".msh2xml",
+
+            // Compiled HTML Help runs script in the local zone; ClickOnce manifests install
+            // and launch an app; a .diagcab runs a troubleshooter package.
+            ".chm", ".appref-ms", ".application", ".diagcab",
+
             // Installers.
             ".msi", ".msp", ".msix", ".appx", ".msixbundle", ".appxbundle",
 
             // Shell metadata that runs something else. .settingcontent-ms was neutralised by
             // CVE-2018-8414 on current Windows and is kept only for downlevel/managed boxes;
             // saying so beats including it silently.
-            ".lnk", ".url", ".scf", ".library-ms", ".settingcontent-ms",
+            ".lnk", ".url", ".website", ".scf", ".library-ms", ".settingcontent-ms",
 
             // Office add-ins load as code, unlike documents.
             ".xll", ".wll", ".xlam",

@@ -55,8 +55,11 @@ public readonly record struct TorrentFileDecision(
 /// carrying setup.exe — is handled by the per-download override, not by shortening the list.
 ///
 /// Deliberately NOT blocked, each for a reason:
-///   .iso/.img  — Windows 11 propagates Mark-of-the-Web into mounted images (CVE-2022-41091),
-///                and DVDR/BDR releases are a normal use of this app.
+///   .iso/.img  — DVDR/BDR releases are a normal use of this app. Windows 11 propagates
+///                Mark-of-the-Web into a mounted image (CVE-2022-41091), but only when the
+///                image file carries the tag: Downloads.MarkOfTheWeb writes it when a
+///                download finishes, and it is absent on volumes without alternate data
+///                streams (FAT, most NAS shares), where a mounted image is unmarked.
 ///   .dll/.sys  — the attacker cannot choose the destination, nothing writes to the program
 ///                directory, and games legitimately ship DLLs. Real false positives, no gain.
 ///   .jar       — needs a JRE and appears in legitimate mod torrents. Use extraBlockedExtensions.
