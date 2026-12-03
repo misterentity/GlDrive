@@ -882,6 +882,74 @@
                 <GradientStop Offset="0.45" Color="#50000000"/>
                 <GradientStop Offset="1" Color="#00000000"/>
             </RadialGradientBrush>
+            <!-- Annunciator tile: an IndicatorLamp drawn as a lit console tile. Tag = label, Content = value. -->
+            <Style x:Key="AnnunciatorStyle" TargetType="ui:IndicatorLamp">
+                <Setter Property="Foreground" Value="{DynamicResource ConsoleTextBrush}"/>
+                <Setter Property="FontFamily" Value="{DynamicResource MonoFontFamily}"/>
+                <Setter Property="FontSize" Value="22"/>
+                <Setter Property="Margin" Value="0,0,8,0"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ui:IndicatorLamp">
+                            <Border Background="{DynamicResource ConsoleTileBrush}" BorderBrush="{DynamicResource ConsoleEdgeBrush}"
+                                    BorderThickness="1" CornerRadius="{DynamicResource InputCornerRadius}" SnapsToDevicePixels="True">
+                                <Grid>
+                                    <Border x:Name="Wash" CornerRadius="{DynamicResource InputCornerRadius}" Opacity="0"
+                                            Background="{DynamicResource ConsoleEdgeBrush}" IsHitTestVisible="False"/>
+                                    <Rectangle x:Name="Bar" Height="3" Margin="10,0" VerticalAlignment="Top" RadiusX="1.5" RadiusY="1.5"
+                                               Fill="{DynamicResource ConsoleEdgeBrush}"/>
+                                    <StackPanel Margin="12,11,10,9">
+                                        <TextBlock Text="{TemplateBinding Tag}" FontFamily="{DynamicResource ShellFontFamily}" FontSize="10.5"
+                                                   FontWeight="SemiBold" Foreground="{DynamicResource ConsoleDimBrush}" TextTrimming="CharacterEllipsis"/>
+                                        <ContentPresenter Margin="0,3,0,0" TextElement.Foreground="{TemplateBinding Foreground}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="State" Value="Ok">
+                                    <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource LampOkBrush}"/>
+                                    <Setter TargetName="Wash" Property="Background" Value="{DynamicResource LampOkBrush}"/>
+                                    <Setter TargetName="Wash" Property="Opacity" Value="0.07"/>
+                                </Trigger>
+                                <Trigger Property="State" Value="Live">
+                                    <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource LampLiveBrush}"/>
+                                    <Setter TargetName="Wash" Property="Background" Value="{DynamicResource LampLiveBrush}"/>
+                                    <Setter TargetName="Wash" Property="Opacity" Value="0.16"/>
+                                </Trigger>
+                                <Trigger Property="State" Value="Warn">
+                                    <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource LampWarnBrush}"/>
+                                    <Setter TargetName="Wash" Property="Background" Value="{DynamicResource LampWarnBrush}"/>
+                                    <Setter TargetName="Wash" Property="Opacity" Value="0.14"/>
+                                </Trigger>
+                                <Trigger Property="State" Value="Bad">
+                                    <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource LampBadBrush}"/>
+                                    <Setter TargetName="Wash" Property="Background" Value="{DynamicResource LampBadBrush}"/>
+                                    <Setter TargetName="Wash" Property="Opacity" Value="0.2"/>
+                                </Trigger>
+                                <Trigger Property="State" Value="Off">
+                                    <Setter Property="Foreground" Value="{DynamicResource ConsoleDimBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsPulsing" Value="True">
+                                    <Trigger.EnterActions>
+                                        <BeginStoryboard x:Name="TilePulse">
+                                            <Storyboard Timeline.DesiredFrameRate="30">
+                                                <DoubleAnimation Storyboard.TargetName="Wash" Storyboard.TargetProperty="Opacity"
+                                                                 From="0.28" To="0.06" Duration="0:0:0.9" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                <DoubleAnimation Storyboard.TargetName="Bar" Storyboard.TargetProperty="Opacity"
+                                                                 From="1" To="0.45" Duration="0:0:0.9" AutoReverse="True" RepeatBehavior="Forever"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.EnterActions>
+                                    <Trigger.ExitActions>
+                                        <RemoveStoryboard BeginStoryboardName="TilePulse"/>
+                                    </Trigger.ExitActions>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style TargetType="ui:IndicatorLamp">
                 <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}"/>
                 <Setter Property="FontSize" Value="11"/>

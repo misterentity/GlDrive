@@ -143,6 +143,45 @@ public static partial class LampStates
             : LampState.Ok;
     }
 
+    /// <summary>
+    /// Overall readiness from connectivity alone: the worse of the FTP sites and IRC. Open
+    /// problems are advisories with their own tile, so a long-standing list cannot pin this amber.
+    /// </summary>
+    public static LampState Overall(LampState servers, LampState irc)
+    {
+        if (servers == LampState.Bad) return LampState.Bad;
+        if (servers == LampState.Warn || irc is LampState.Warn or LampState.Bad) return LampState.Warn;
+        return servers == LampState.Off && irc == LampState.Off ? LampState.Off : LampState.Ok;
+    }
+
+    public static string Word(LampState state) => state switch
+    {
+        LampState.Ok or LampState.Live => "NOMINAL",
+        LampState.Warn => "DEGRADED",
+        LampState.Bad => "ALERT",
+        _ => "STANDBY",
+    };
+
+    /// <summary>Short tile value for the IRC status-strip segment: a ratio, or UP / LINKING / DOWN / OFF.</summary>
+    public static string IrcValue(string? compactStatus)
+    {
+        var ratio = RatioRegex().Match(compactStatus ?? "");
+        if (ratio.Success) return ratio.Value;
+        return FromIrc(compactStatus) switch
+        {
+            LampState.Ok => "UP",
+            LampState.Warn => "LINKING",
+            LampState.Bad => "DOWN",
+            _ => "OFF",
+        };
+    }
+
+    public static int ProblemCount(string? badge)
+    {
+        var match = CountRegex().Match(badge ?? "");
+        return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+    }
+
     public static LampState FromSiteTag(string? tag) => tag switch
     {
         "OFFLINE" => LampState.Bad,
@@ -193,12 +232,21 @@ public sealed class LampStateConverter : IValueConverter, IMultiValueConverter
             "problems" => LampStates.FromProblems(value as string),
             "sitetag" => LampStates.FromSiteTag(value as string),
             "status" => LampStates.FromStatus(value as string),
+            "word" => LampStates.Word(value is LampState state ? state : LampState.Off),
+            "ircvalue" => LampStates.IrcValue(value as string),
+            "problemcount" => LampStates.ProblemCount(value as string).ToString(culture),
             _ => LampStates.FromCount(ToInt(value), Enum.TryParse<LampState>(kind, out var lit) ? lit : LampState.Ok),
         };
     }
 
-    public object Convert(object?[] values, Type targetType, object? parameter, CultureInfo culture) =>
-        values.Length >= 2 ? LampStates.FromServers(ToInt(values[0]), ToInt(values[1])) : LampState.Off;
+    public object Convert(object?[] values, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (values.Length < 2) return LampState.Off;
+        var servers = LampStates.FromServers(ToInt(values[0]), ToInt(values[1]));
+        return parameter as string == "overall" && values.Length >= 3
+            ? LampStates.Overall(servers, LampStates.FromIrc(values[2] as string))
+            : servers;
+    }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         Binding.DoNothing;

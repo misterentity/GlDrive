@@ -244,68 +244,124 @@
                     </Grid>
                 </TabItem.Header>
                 <DockPanel Margin="12">
-                    <!-- Stat cards row -->
-                    <Border DockPanel.Dock="Top" Margin="0,0,0,12">
-                        <UniformGrid Columns="4">
-                            <Border Style="{DynamicResource StatCardStyle}">
-                                <Grid>
-                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
-                                                      AutomationProperties.Name="Server connections">
-                                                      <ui:IndicatorLamp.State>
-                                                      <MultiBinding Converter="{StaticResource Lamp}">
-                                                      <Binding Path="MountedServerCount"/><Binding Path="ConfiguredServerCount"/>
-                                                      </MultiBinding>
-                                                      </ui:IndicatorLamp.State>
-                                                      </ui:IndicatorLamp>
-                                    <StackPanel Margin="0">
-                                        <TextBlock Text="CONNECTED SERVERS" Style="{DynamicResource StatCardLabelStyle}"/>
+                    <!-- Command deck: overall readiness, the clock, and one lit tile per subsystem. -->
+                    <Border x:Name="CommandDeck" DockPanel.Dock="Top" Margin="0,0,0,12" Padding="16,14,8,14" ClipToBounds="True"
+                            Background="{DynamicResource ConsoleBrush}" BorderBrush="{DynamicResource ConsoleEdgeBrush}"
+                            BorderThickness="1" CornerRadius="8">
+                        <Grid>
+                            <!-- Slow light sweep across the band; stays still when Windows animations are off. -->
+                            <Rectangle Width="220" Margin="-16,-14,0,-14" HorizontalAlignment="Left" IsHitTestVisible="False" ui:Fx.IsLive="True">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Offset="0" Color="#00FFFFFF"/>
+                                        <GradientStop Offset="0.5" Color="#12FFFFFF"/>
+                                        <GradientStop Offset="1" Color="#00FFFFFF"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                                <Rectangle.RenderTransform><TranslateTransform X="-240"/></Rectangle.RenderTransform>
+                                <Rectangle.Style>
+                                    <Style TargetType="Rectangle">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="ui:Fx.IsLive" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Trigger.EnterActions>
+                                                    <BeginStoryboard>
+                                                        <Storyboard Timeline.DesiredFrameRate="30">
+                                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                                             From="-240" To="2600" Duration="0:0:7" RepeatBehavior="Forever"/>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </Trigger.EnterActions>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Rectangle.Style>
+                            </Rectangle>
+                            <Grid>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <DockPanel Margin="0,0,8,12">
+                                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                        <TextBlock x:Name="DeckClockText" Text="--:--:--" HorizontalAlignment="Right"
+                                                   FontFamily="{DynamicResource MonoFontFamily}" FontSize="26"
+                                                   Foreground="{DynamicResource ConsoleTextBrush}" AutomationProperties.Name="UTC time"/>
+                                        <TextBlock HorizontalAlignment="Right" FontSize="10.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource ConsoleDimBrush}">
+                                            <Run Text="UTC  ·  UPTIME "/><Run Text="{Binding TelemetryUptime, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <ui:IndicatorLamp x:Name="OverallLamp" DockPanel.Dock="Left" LampSize="18" Margin="6,0,16,0"
+                                                      AutomationProperties.Name="System status">
+                                        <ui:IndicatorLamp.State>
+                                            <MultiBinding Converter="{StaticResource Lamp}" ConverterParameter="overall">
+                                                <Binding Path="MountedServerCount"/><Binding Path="ConfiguredServerCount"/><Binding Path="Irc.CompactStatusText"/>
+                                            </MultiBinding>
+                                        </ui:IndicatorLamp.State>
+                                    </ui:IndicatorLamp>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="SYSTEM STATUS" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ConsoleDimBrush}"/>
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding MountedServerCount}" Style="{DynamicResource StatCardValueStyle}"/>
-                                            <TextBlock Text="/" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource TextFaintBrush}" Margin="6,0"/>
-                                            <TextBlock Text="{Binding ConfiguredServerCount}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource TextDimBrush}"/>
+                                            <TextBlock x:Name="SystemStatusWord" FontFamily="{DynamicResource DisplayFontFamily}" FontSize="26" FontWeight="Bold"
+                                                       Text="{Binding State, ElementName=OverallLamp, Converter={StaticResource Lamp}, ConverterParameter=word}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource ConsoleDimBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding State, ElementName=OverallLamp}" Value="Ok">
+                                                                <Setter Property="Foreground" Value="{DynamicResource LampOkBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding State, ElementName=OverallLamp}" Value="Warn">
+                                                                <Setter Property="Foreground" Value="{DynamicResource LampWarnBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding State, ElementName=OverallLamp}" Value="Bad">
+                                                                <Setter Property="Foreground" Value="{DynamicResource LampBadBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock VerticalAlignment="Bottom" Margin="14,0,0,5" FontSize="12" Foreground="{DynamicResource ConsoleDimBrush}"
+                                                       TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding MountedServerCount, Mode=OneWay}"/><Run Text=" of "/><Run Text="{Binding ConfiguredServerCount, Mode=OneWay}"/><Run Text=" sites online"/>
+                                            </TextBlock>
                                         </StackPanel>
                                     </StackPanel>
-                                </Grid>
-                            </Border>
-                            <Border Style="{DynamicResource StatCardStyle}">
-                                <Grid>
-                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                </DockPanel>
+                                <UniformGrid Grid.Row="1" Rows="1">
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="SERVERS" ToolTip="{Binding StatusBarConnections}">
+                                        <ui:IndicatorLamp.State>
+                                            <MultiBinding Converter="{StaticResource Lamp}">
+                                                <Binding Path="MountedServerCount"/><Binding Path="ConfiguredServerCount"/>
+                                            </MultiBinding>
+                                        </ui:IndicatorLamp.State>
+                                        <TextBlock><Run Text="{Binding MountedServerCount, Mode=OneWay}"/><Run Text="/" Foreground="{DynamicResource ConsoleDimBrush}"/><Run Text="{Binding ConfiguredServerCount, Mode=OneWay}"/></TextBlock>
+                                    </ui:IndicatorLamp>
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="IRC" ToolTip="{Binding Irc.StatusText}"
+                                                      State="{Binding Irc.CompactStatusText, Converter={StaticResource Lamp}, ConverterParameter=irc}"
+                                                      Content="{Binding Irc.CompactStatusText, Converter={StaticResource Lamp}, ConverterParameter=ircvalue}"/>
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="RACES" ToolTip="FXP races in progress"
+                                                      State="{Binding ActiveRaceCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"
+                                                      Content="{Binding ActiveRaceCount, FallbackValue=0}"/>
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="DOWNLOADING" ToolTip="Downloads in progress"
                                                       State="{Binding ActiveDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Live}"
-                                                      AutomationProperties.Name="Downloads in progress"/>
-                                    <StackPanel Margin="0">
-                                        <TextBlock Text="ACTIVE DOWNLOADS" Style="{DynamicResource StatCardLabelStyle}"/>
-                                        <TextBlock Text="{Binding ActiveDownloadCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource LiveBrush}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                            <Border Style="{DynamicResource StatCardStyle}">
-                                <Grid>
-                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      Content="{Binding ActiveDownloadCount, FallbackValue=0}"/>
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="QUEUED" ToolTip="Downloads waiting"
                                                       State="{Binding QueuedDownloadCount, Converter={StaticResource Lamp}, ConverterParameter=Warn}"
-                                                      AutomationProperties.Name="Downloads waiting"/>
-                                    <StackPanel Margin="0">
-                                        <TextBlock Text="QUEUED" Style="{DynamicResource StatCardLabelStyle}"/>
-                                        <TextBlock Text="{Binding QueuedDownloadCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource WarnBrush}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                            <Border Style="{DynamicResource StatCardStyle}">
-                                <Grid>
-                                    <ui:IndicatorLamp HorizontalAlignment="Right" VerticalAlignment="Top" LampSize="10" Margin="0,2,0,0"
+                                                      Content="{Binding QueuedDownloadCount, FallbackValue=0}"/>
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="COMPLETED" ToolTip="Downloads completed today"
                                                       State="{Binding CompletedTodayCount, Converter={StaticResource Lamp}, ConverterParameter=Ok}"
-                                                      AutomationProperties.Name="Completed downloads"/>
-                                    <StackPanel Margin="0">
-                                        <TextBlock Text="COMPLETED" Style="{DynamicResource StatCardLabelStyle}"/>
-                                        <TextBlock Text="{Binding CompletedTodayCount, FallbackValue=0}" Style="{DynamicResource StatCardValueStyle}" Foreground="{DynamicResource GoodBrush}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </UniformGrid>
+                                                      Content="{Binding CompletedTodayCount, FallbackValue=0}"/>
+                                    <ui:IndicatorLamp Style="{DynamicResource AnnunciatorStyle}" Tag="PROBLEMS" ToolTip="Open problems; see the Problems button"
+                                                      State="{Binding ProblemsBadge, Converter={StaticResource Lamp}, ConverterParameter=problems}"
+                                                      Content="{Binding ProblemsBadge, Converter={StaticResource Lamp}, ConverterParameter=problemcount}"/>
+                                </UniformGrid>
+                            </Grid>
+                        </Grid>
                     </Border>
                     <!-- Connection inventory and throughput sit above the compact telemetry strip. -->
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition Height="220"/><RowDefinition Height="76"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="228"/><RowDefinition Height="76"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                         <Border Grid.Row="0" Grid.Column="0" Style="{DynamicResource HudPanelStyle}" Margin="0,0,4,8">
                             <DockPanel>
                                 <Border DockPanel.Dock="Top" Style="{DynamicResource HudPanelHeaderStyle}">
@@ -372,12 +428,12 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="DOWNLOAD SPEED" Style="{DynamicResource MicroTextStyle}"/>
                                                 <TextBlock Text="{Binding RxRateDisplay}" Style="{DynamicResource DisplayTextStyle}"
-                                                           FontSize="22" Foreground="{DynamicResource LiveBrush}"/>
+                                                           FontSize="28" Foreground="{DynamicResource LiveBrush}"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="FXP TRANSFER SPEED" Style="{DynamicResource MicroTextStyle}"/>
                                                 <TextBlock Text="{Binding TxRateDisplay}" Style="{DynamicResource DisplayTextStyle}"
-                                                           FontSize="22" Foreground="{DynamicResource Signature2Brush}"/>
+                                                           FontSize="28" Foreground="{DynamicResource Signature2Brush}"/>
                                             </StackPanel>
                                         </Grid>
                                         <TextBlock DockPanel.Dock="Bottom" Text="Downloads · last 2 minutes · 0–50 MiB/s" FontSize="12"

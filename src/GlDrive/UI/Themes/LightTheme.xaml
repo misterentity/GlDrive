@@ -89,6 +89,12 @@
     <SolidColorBrush x:Key="LampLiveBrush" Color="#2F80FF"/>
     <SolidColorBrush x:Key="LampWarnBrush" Color="#F59E0B"/>
     <SolidColorBrush x:Key="LampBadBrush" Color="#EF4444"/>
+    <!-- Command deck: the dark instrument band on the Overview -->
+    <SolidColorBrush x:Key="ConsoleBrush" Color="#0F141D"/>
+    <SolidColorBrush x:Key="ConsoleTileBrush" Color="#182030"/>
+    <SolidColorBrush x:Key="ConsoleEdgeBrush" Color="#2B3649"/>
+    <SolidColorBrush x:Key="ConsoleTextBrush" Color="#F3F6FB"/>
+    <SolidColorBrush x:Key="ConsoleDimBrush" Color="#93A0B5"/>
     <SolidColorBrush x:Key="LampOffBrush" Color="#CDD2DB"/>
     <CornerRadius x:Key="LampCornerRadius">8</CornerRadius>
     <FontFamily x:Key="ShellFontFamily">Segoe UI</FontFamily>

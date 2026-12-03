@@ -1231,6 +1231,12 @@
     <SolidColorBrush x:Key="LampLiveBrush" Color="#65E6C1"/>
     <SolidColorBrush x:Key="LampWarnBrush" Color="#E6B76D"/>
     <SolidColorBrush x:Key="LampBadBrush" Color="#FF6B87"/>
+    <!-- Command deck: the dark instrument band on the Overview -->
+    <SolidColorBrush x:Key="ConsoleBrush" Color="#070D10"/>
+    <SolidColorBrush x:Key="ConsoleTileBrush" Color="#0E191D"/>
+    <SolidColorBrush x:Key="ConsoleEdgeBrush" Color="#24484C"/>
+    <SolidColorBrush x:Key="ConsoleTextBrush" Color="#D7FFF4"/>
+    <SolidColorBrush x:Key="ConsoleDimBrush" Color="#7FA8A0"/>
     <SolidColorBrush x:Key="LampOffBrush" Color="#2A3B3F"/>
     <CornerRadius x:Key="LampCornerRadius">1</CornerRadius>
     <FontFamily x:Key="ShellFontFamily">Cascadia Mono, Consolas</FontFamily>

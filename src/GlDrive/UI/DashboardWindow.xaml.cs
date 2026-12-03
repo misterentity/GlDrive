@@ -138,10 +138,15 @@ public partial class DashboardWindow : Window
         {
             Interval = TimeSpan.FromSeconds(1)
         };
-        _clockTimer.Tick += (_, _) =>
-            UtcClockText.Text = DateTime.UtcNow.ToString("HH:mm:ss") + " UTC";
+        void ShowClock()
+        {
+            var now = DateTime.UtcNow.ToString("HH:mm:ss");
+            UtcClockText.Text = now + " UTC";
+            DeckClockText.Text = now;
+        }
+        _clockTimer.Tick += (_, _) => ShowClock();
         _clockTimer.Start();
-        UtcClockText.Text = DateTime.UtcNow.ToString("HH:mm:ss") + " UTC";
+        ShowClock();
 
         Closed += (_, _) =>
         {

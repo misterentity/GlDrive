@@ -61,6 +61,36 @@ public class IndicatorLampTests
     public void Status_words_map_to_lamp_states(string status, LampState expected) =>
         Assert.Equal(expected, LampStates.FromStatus(status));
 
+    [Theory]
+    [InlineData(LampState.Ok, LampState.Ok, LampState.Ok, "NOMINAL")]
+    [InlineData(LampState.Ok, LampState.Off, LampState.Ok, "NOMINAL")]    // IRC not configured
+    [InlineData(LampState.Off, LampState.Ok, LampState.Ok, "NOMINAL")]    // every site is IRC only
+    [InlineData(LampState.Warn, LampState.Ok, LampState.Warn, "DEGRADED")]
+    [InlineData(LampState.Ok, LampState.Bad, LampState.Warn, "DEGRADED")] // IRC down never outranks FTP
+    [InlineData(LampState.Bad, LampState.Ok, LampState.Bad, "ALERT")]
+    [InlineData(LampState.Off, LampState.Off, LampState.Off, "STANDBY")]
+    public void Overall_status_is_the_worse_of_sites_and_irc(LampState servers, LampState irc, LampState expected, string word)
+    {
+        Assert.Equal(expected, LampStates.Overall(servers, irc));
+        Assert.Equal(word, LampStates.Word(expected));
+    }
+
+    [Theory]
+    [InlineData("IRC ● 2/3", "2/3")]
+    [InlineData("IRC ● sitea", "UP")]
+    [InlineData("IRC ◌ sitea", "LINKING")]
+    [InlineData("IRC ○ sitea", "DOWN")]
+    [InlineData("IRC ○ off", "OFF")]
+    public void Irc_tile_shows_a_ratio_or_a_state_word(string segment, string expected) =>
+        Assert.Equal(expected, LampStates.IrcValue(segment));
+
+    [Theory]
+    [InlineData("Problems (13)", 13)]
+    [InlineData("Problems (0)", 0)]
+    [InlineData(null, 0)]
+    public void Problem_tile_reads_the_badge_count(string? badge, int expected) =>
+        Assert.Equal(expected, LampStates.ProblemCount(badge));
+
     [Fact]
     public void Count_lamp_is_dark_at_zero_and_lit_above()
     {

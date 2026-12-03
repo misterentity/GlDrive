@@ -12,6 +12,17 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.46 — Overview command deck (2026-12-03)
+
+- The Overview opens with a dark command deck in every theme: an overall SYSTEM STATUS
+  readout (NOMINAL / DEGRADED / ALERT / STANDBY), a large UTC clock with uptime, and seven lit
+  annunciator tiles — servers, IRC, races, downloading, queued, completed, problems. It
+  replaces the four stat cards.
+- Overall status follows connectivity only (FTP sites and IRC). Open problems have their own
+  tile, so a standing list of advisories does not hold the status at DEGRADED.
+- Tiles for work in flight or needing attention pulse, and a slow light sweep crosses the
+  deck; both stay still when Windows animation effects are off.
+
 ## v3.20.45 — IRC-only servers (2026-12-03)
 
 - New per-server switch "IRC only (no FTP logins)" (`servers[].ftpEnabled: false`). The site
