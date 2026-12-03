@@ -1818,7 +1818,7 @@ public class IrcService : IDisposable
     {
         target = IrcScrollbackBuffer.NormalizeTarget(target);
         _scrollback.Append(target, item);
-        // Channel text is persisted (plaintext) by IrcPatternDetector → IrcLogStore;
+        // Channel text is persisted (encrypted per line) by IrcPatternDetector → IrcLogStore;
         // PM chat is persisted here, encrypted at rest. Only real conversation messages
         // (PRIVMSG / actions) are persisted — service NOTICEs (NickServ, memoserv, bots)
         // would otherwise churn the store and evict genuine PM threads at the target cap.

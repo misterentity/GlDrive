@@ -6,11 +6,14 @@ using Serilog;
 namespace GlDrive.Irc;
 
 /// <summary>
-/// Persistent per-server IRC channel log. Writes plain text files at
+/// Persistent per-server IRC channel log. Writes files at
 /// %AppData%\GlDrive\irc-logs\{serverId}-{yyyy-MM-dd}.log with one line per
 /// message. Used by AI Setup and IrcPatternDetector to survive restarts.
 ///
-/// Line format: HH:mm:ss\t{channel}\t{nick}\t{text}
+/// Line format: HH:mm:ss\t{channel}\t{nick}\t{text}, encrypted per line at rest
+/// (<see cref="IrcLogCrypto"/>). Files from before that hold plaintext lines, and a file
+/// may hold both; every reader goes through <c>TryParseLine</c>
+/// or <see cref="ReadRecent"/>, which accept either.
 ///
 /// Only real channel messages (#channel target, Normal/Notice type) are logged.
 /// PMs and system messages are skipped to keep the log focused on announces
@@ -47,7 +50,7 @@ public static class IrcLogStore
             var safeText = Sanitize(text);
             if (safeText.Length > MaxLineLength) safeText = safeText[..MaxLineLength];
 
-            var line = $"{DateTime.Now:HH:mm:ss}\t{channel}\t{nick}\t{safeText}";
+            var line = IrcLogCrypto.For(LogFolder).Encode($"{DateTime.Now:HH:mm:ss}\t{channel}\t{nick}\t{safeText}");
 
             var gate = _writeLocks.GetOrAdd(serverId, _ => new object());
             lock (gate)
@@ -74,13 +77,17 @@ public static class IrcLogStore
             var today = GetLogPath(serverId, DateTime.Now);
             var yesterday = GetLogPath(serverId, DateTime.Now.AddDays(-1));
 
+            var raw = new List<string>();
             if (File.Exists(yesterday))
-                results.AddRange(SafeReadAllLines(yesterday));
+                raw.AddRange(SafeReadAllLines(yesterday));
             if (File.Exists(today))
-                results.AddRange(SafeReadAllLines(today));
+                raw.AddRange(SafeReadAllLines(today));
 
-            if (results.Count > maxLines)
-                results = results.GetRange(results.Count - maxLines, maxLines);
+            // Newest first, so only the lines that are returned get decrypted.
+            var crypto = IrcLogCrypto.For(LogFolder);
+            for (var i = raw.Count - 1; i >= 0 && results.Count < maxLines; i--)
+                if (crypto.Decode(raw[i]) is { } line) results.Add(line);
+            results.Reverse();
         }
         catch (Exception ex)
         {
@@ -107,18 +114,16 @@ public static class IrcLogStore
         var results = new List<(DateTime, string, string, string)>();
         try
         {
-            foreach (var date in new[] { DateTime.Now.AddDays(-1), DateTime.Now })
+            var crypto = IrcLogCrypto.For(LogFolder);
+            foreach (var date in new[] { DateTime.Now, DateTime.Now.AddDays(-1) })
             {
                 var path = GetLogPath(serverId, date);
                 if (!File.Exists(path)) continue;
-                foreach (var line in SafeReadAllLines(path))
-                {
-                    if (!TryParseLine(line, date.Date, out var entry)) continue;
-                    results.Add(entry);
-                }
+                var lines = SafeReadAllLines(path);
+                for (var i = lines.Count - 1; i >= 0 && results.Count < maxLines; i--)
+                    if (TryParseLine(lines[i], date.Date, crypto, out var entry)) results.Add(entry);
             }
-            if (results.Count > maxLines)
-                results.RemoveRange(0, results.Count - maxLines);
+            results.Reverse();
         }
         catch (Exception ex)
         {
@@ -128,12 +133,26 @@ public static class IrcLogStore
     }
 
     /// <summary>
-    /// Parses one "HH:mm:ss\t#channel\tnick\ttext" log line against the file's date.
+    /// Parses one stored log line (encrypted, or plaintext "HH:mm:ss\t#channel\tnick\ttext")
+    /// from the app's own log folder against the file's date.
     /// </summary>
     public static bool TryParseLine(string line, DateTime fileDate,
         out (DateTime Timestamp, string Channel, string Nick, string Text) entry)
     {
         entry = default;
+        // Old plaintext lines need no key, so the log folder is only resolved for encrypted ones.
+        return TryParseLine(line, fileDate, IrcLogCrypto.IsEncrypted(line) ? IrcLogCrypto.For(LogFolder) : null, out entry);
+    }
+
+    internal static bool TryParseLine(string line, DateTime fileDate, IrcLogCrypto? crypto,
+        out (DateTime Timestamp, string Channel, string Nick, string Text) entry)
+    {
+        entry = default;
+        if (crypto != null)
+        {
+            if (crypto.Decode(line) is not { } decoded) return false;
+            line = decoded;
+        }
         var parts = line.Split('\t', 4);
         if (parts.Length < 4) return false;
         if (!TimeSpan.TryParseExact(parts[0], @"hh\:mm\:ss", null, out var time)) return false;
@@ -169,7 +188,7 @@ public static class IrcLogStore
         }
     }
 
-    private static IEnumerable<string> SafeReadAllLines(string path)
+    private static List<string> SafeReadAllLines(string path)
     {
         // Share append/delete access with live writers and retention.
         try
