@@ -258,6 +258,17 @@ public sealed class ArchiveExtractionEngineTests : IDisposable
         Assert.Empty(Directory.GetDirectories(output)); // Every staging directory removed itself.
     }
 
+    [Theory]
+    [InlineData("", "-p-", null)]
+    [InlineData("S3cret pw!", "-p", "S3cret pw!")]
+    [InlineData("pässword", "-ppässword", null)]
+    [InlineData("tab\there", "-ptab\there", null)]
+    public void UnRAR_gets_an_ascii_password_on_stdin_not_on_its_command_line(
+        string password, string expectedSwitch, string? expectedStdin)
+    {
+        Assert.Equal((expectedSwitch, expectedStdin), ExternalArchiveTool.UnrarPassword(password));
+    }
+
     [Fact]
     public void External_tool_output_never_commits_through_a_link_planted_in_staging()
     {
