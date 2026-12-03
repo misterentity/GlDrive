@@ -145,8 +145,8 @@ public sealed class AgentPromptBudgetTests
 
         var prompt = Compose(d);
         var digestBlob = prompt
-            .Split("=== TELEMETRY DIGEST (N-day compact) ===")[1]
-            .Split("=== CURRENT CONFIG")[0]
+            .Split(AgentPrompt.UntrustedBegin)[1]
+            .Split(AgentPrompt.UntrustedEnd)[0]
             .Trim();
 
         var ex = Record.Exception(() => { using var _ = JsonDocument.Parse(digestBlob); });

@@ -104,6 +104,11 @@ public record AnnounceNoMatchEvent : TelemetryEnvelope
     [JsonPropertyName("message")]              public string Message { get; init; } = "";
     [JsonPropertyName("nearestRulePattern")]   public string? NearestRulePattern { get; init; }
     [JsonPropertyName("nearestRuleDistance")]  public int? NearestRuleDistance { get; init; }
+    /// <summary>
+    /// False when the line came from a nick that is not the channel's configured, authenticated
+    /// sitebot. Defaults to true so rows written before this field existed keep their meaning.
+    /// </summary>
+    [JsonPropertyName("trustedSender")]        public bool TrustedSender { get; init; } = true;
 }
 
 public record WishlistAttemptEvent : TelemetryEnvelope
