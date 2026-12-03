@@ -134,7 +134,7 @@
             </WrapPanel>
             <TextBlock Text="{Binding Feedback}" TextWrapping="Wrap" Margin="0,0,0,8"
                        Foreground="{DynamicResource AccentBrush}" AutomationProperties.LiveSetting="Polite"/>
-            <TextBlock Text="Authentication is automatic for the same Windows user; no token needs copying. The connection check tests GlDrive. Register the adapter in your client separately."
+            <TextBlock Text="An existing setup keeps working with no token: the adapter signs in as the same Windows user. Copy adds a token only to limit what a new client can do. The connection check tests GlDrive. Register the adapter in your client separately."
                        TextWrapping="Wrap" Foreground="{DynamicResource ForegroundDimBrush}"/>
         </StackPanel>
     </ScrollViewer>
