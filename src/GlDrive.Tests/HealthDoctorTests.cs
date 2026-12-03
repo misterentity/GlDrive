@@ -37,6 +37,18 @@ public class HealthDoctorTests
         }
     }
 
+    [Fact]
+    public void IrcOnlySiteIsNotReportedAsAnFtpOutage()
+    {
+        var state = new SiteHealthSnapshot("server-a", SiteHealthState.Down, SiteFailureKind.Timeout, Now.AddDays(-2), 4, 2,
+            Now.AddHours(1), null, null, true, "Observed login failure");
+        var config = Config();
+        var context = Context(config) with { Servers = [Runtime(state)] };
+        Assert.Contains(Check(context), p => p.Id.StartsWith("site-outage:"));
+        config.Servers[0].FtpEnabled = false;
+        Assert.DoesNotContain(Check(context), p => p.Id.StartsWith("site-outage:"));
+    }
+
     [Theory]
     [InlineData(SiteFailureKind.Unreachable, true)]
     [InlineData(SiteFailureKind.Timeout, true)]

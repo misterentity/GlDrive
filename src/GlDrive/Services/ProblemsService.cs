@@ -274,13 +274,16 @@ internal static class FrozenDoctorReader
         try
         {
             var tail = DiagnosticAutomation.ReadTail(path, 1000, 256 * 1024);
-            var parsed = Parse(tail.Text, freezes, config);
+            var parsed = Parse(tail.Text, freezes, config, DateTimeOffset.UtcNow);
             return parsed with { Bounded = tail.Truncated };
         }
         catch { return new([], true); }
     }
 
-    internal static Result Parse(string text, IReadOnlyList<FreezeEntry> freezes, AppConfig config)
+    /// <summary>A freeze rejection is an event, not a standing fault: it stops being listed after this long.</summary>
+    internal static readonly TimeSpan RejectionAge = TimeSpan.FromDays(7);
+
+    internal static Result Parse(string text, IReadOnlyList<FreezeEntry> freezes, AppConfig config, DateTimeOffset? now = null)
     {
         var rows = new List<FrozenDoctorDecision>();
         var targets = new HashSet<string>(StringComparer.Ordinal);
@@ -299,6 +302,8 @@ internal static class FrozenDoctorReader
                 var target = ChangeApplier.CanonicalizeTarget(String("Target"), config);
                 if (string.IsNullOrEmpty(target) || !targets.Add(target)) continue;
                 if (Flag("Undone") || Flag("Applied") && !Flag("DryRun") || String("RejectionReason") != "frozen") continue;
+                if (now is { } current && DateTimeOffset.TryParse(String("Ts"), System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal, out var rejectedAt) && current - rejectedAt > RejectionAge) continue;
                 var freeze = freezes.FirstOrDefault(f => Affects(f.Path, target, config));
                 if (freeze == null) continue;
                 var id = String("Id");

@@ -168,6 +168,21 @@ public class ProblemsServiceTests
     }
 
     [Fact]
+    public void FreezeRejectionsStopBeingListedAfterAWeek()
+    {
+        var now = new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);
+        var text = """
+            {"Id":"old","Target":"/logging/level","RejectionReason":"frozen","Applied":false,"Ts":"2026-11-22T11:00:33.7017274Z"}
+            {"Id":"recent","Target":"/downloads/maxRetries","RejectionReason":"frozen","Applied":false,"Ts":"2026-12-01T11:00:00Z"}
+            {"Id":"undated","Target":"/downloads/retryDelaySeconds","RejectionReason":"frozen","Applied":false,"Ts":"earlier"}
+            """;
+        FreezeEntry[] freezes = [new("/logging/level", "then", "keep"), new("/downloads", "then", "keep")];
+        var config = HealthDoctorTests.Config();
+        Assert.Equal(["recent", "undated"], FrozenDoctorReader.Parse(text, freezes, config, now).Decisions.Select(d => d.Id).Order());
+        Assert.Equal(3, FrozenDoctorReader.Parse(text, freezes, config).Decisions.Count);
+    }
+
+    [Fact]
     public void FrozenRowsRequireCurrentFreezeAndCanonicalizeServerIndex()
     {
         var text = """{"Id":"one","Target":"/servers/0/spreadSite/priority","RejectionReason":"frozen","Applied":false,"Ts":"earlier"}""";

@@ -12,6 +12,12 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.47 — Problems list no longer reports settled conditions (2026-12-03)
+
+- An IRC-only site is not reported as "FTP unavailable": its FTP is off on purpose.
+- "Frozen decision still pending" entries are listed for seven days after the rejection, then
+  drop off. The freeze itself is untouched and keeps blocking the change.
+
 ## v3.20.46 — Overview command deck (2026-12-03)
 
 - The Overview opens with a dark command deck in every theme: an overall SYSTEM STATUS

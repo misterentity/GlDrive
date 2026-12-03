@@ -99,7 +99,8 @@ internal static class HealthDoctor
                 Add("fish-recovery", server.Id, "keys", "Warning", $"FiSH key storage needs review: {name}",
                     "Invalid entries were skipped or unreadable key storage was preserved in quarantine. Available keys continue to work.",
                     "Open the Recovery Center in Settings to review preserved files and restore missing keys from a backup or set them again.");
-            if (context.Config.Health.Enabled &&
+            // An IRC-only site has FTP switched off on purpose; its old login failures are not an outage.
+            if (context.Config.Health.Enabled && server.FtpEnabled &&
                 state is { Connected: false, Health: { FirstFailureUtc: not null, EscalationStep: > 0, State: SiteHealthState.Down or SiteHealthState.Quarantined } health } &&
                 now - health.FirstFailureUtc.Value >= TimeSpan.FromMinutes(30) &&
                 health.FailureClass is SiteFailureKind.Unreachable or SiteFailureKind.Timeout)
