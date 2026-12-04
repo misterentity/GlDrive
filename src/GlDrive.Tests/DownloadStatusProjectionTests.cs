@@ -13,8 +13,8 @@ public sealed class DownloadStatusProjectionTests
     public void Queued_rows_show_the_persisted_wait_or_retry_reason(string reason)
     {
         var item = new DownloadItem { Status = DownloadStatus.Queued, ErrorMessage = reason };
-        Assert.Contains(reason, DownloadItemVm.DescribeProgress(item));
-        Assert.Contains("ETA unknown", DownloadItemVm.DescribeProgress(item));
+        Assert.Contains(reason, DownloadItemVm.DescribeProgress(item, item.Status));
+        Assert.Contains("ETA unknown", DownloadItemVm.DescribeProgress(item, item.Status));
         Assert.Equal(DownloadStatus.Queued, item.Status);
     }
 
@@ -27,7 +27,7 @@ public sealed class DownloadStatusProjectionTests
     public void Current_state_takes_precedence_over_stale_wait_reasons(DownloadStatus status, string? reason, string expected)
     {
         var item = new DownloadItem { Status = status, ErrorMessage = reason, DownloadedBytes = 25, TotalBytes = 100 };
-        Assert.Equal(expected, DownloadItemVm.DescribeProgress(item));
+        Assert.Equal(expected, DownloadItemVm.DescribeProgress(item, item.Status));
     }
 
     [Theory]
@@ -37,11 +37,22 @@ public sealed class DownloadStatusProjectionTests
     public void Late_progress_does_not_replace_a_waiting_or_terminal_row(DownloadStatus status)
     {
         var item = new DownloadItem { Status = status, ErrorMessage = "Waiting for release completion" };
-        var vm = new DownloadItemVm { Status = status.ToString(), ProgressText = DownloadItemVm.DescribeProgress(item) };
+        var vm = new DownloadItemVm { Status = status.ToString(), ProgressText = DownloadItemVm.DescribeProgress(item, item.Status) };
         var original = vm.ProgressText;
         vm.ApplyProgress(item, new DownloadProgress(90, 100, 50, "late.r00"));
         Assert.Equal(original, vm.ProgressText);
         Assert.Empty(vm.StreamsText);
+    }
+
+    [Fact]
+    public void Queued_row_can_finish_rendering_after_the_worker_starts_the_download()
+    {
+        var item = new DownloadItem { Status = DownloadStatus.Queued };
+        var rowStatus = item.Status;
+        item.Status = DownloadStatus.Downloading;
+
+        Assert.Contains("Awaiting a download slot", DownloadItemVm.DescribeProgress(item, rowStatus));
+        Assert.Equal("0%", DownloadItemVm.DescribeProgress(item, item.Status));
     }
 
     [Fact]

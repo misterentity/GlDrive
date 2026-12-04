@@ -1780,17 +1780,18 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
 
             foreach (var item in store.Items)
             {
+                var status = item.Status;
                 var vm = new DownloadItemVm
                 {
                     Id = item.Id,
                     ReleaseName = item.ReleaseName,
                     Category = item.Category,
-                    Status = item.Status.ToString(),
+                    Status = status.ToString(),
                     SourceKind = item.SourceKind,
                     RequiresContentApproval = item.RequiresContentApproval,
-                    IsIndeterminate = item.SourceKind == DownloadSourceKind.Torrent && item.Status == DownloadStatus.Downloading && item.TotalBytes <= 0,
-                    ProgressText = DownloadItemVm.DescribeProgress(item),
-                    ProgressPercent = item.Status switch
+                    IsIndeterminate = item.SourceKind == DownloadSourceKind.Torrent && status == DownloadStatus.Downloading && item.TotalBytes <= 0,
+                    ProgressText = DownloadItemVm.DescribeProgress(item, status),
+                    ProgressPercent = status switch
                     {
                         DownloadStatus.Downloading or DownloadStatus.Paused when item.TotalBytes > 0
                             => (double)item.DownloadedBytes / item.TotalBytes * 100.0,
@@ -1800,7 +1801,7 @@ public partial class DashboardViewModel : INotifyPropertyChanged, IDisposable
                     LocalPath = item.LocalPath,
                     ServerId = queue.Id,
                     ServerName = queue.Name,
-                    SpeedDisplay = item.Status == DownloadStatus.Downloading
+                    SpeedDisplay = status == DownloadStatus.Downloading
                         ? FormatSpeed(_liveItemSpeeds.GetValueOrDefault(item.Id)) : "",
                     Matrix = _streamMatrices.GetValueOrDefault(item.Id)
                 };
@@ -2272,9 +2273,9 @@ public class DownloadItemVm : INotifyPropertyChanged
         }
     }
 
-    internal static string DescribeProgress(DownloadItem item) => item.Status switch
+    internal static string DescribeProgress(DownloadItem item, DownloadStatus status) => status switch
     {
-        DownloadStatus.Queued => DownloadWaiting.Describe(item)!.Description,
+        DownloadStatus.Queued => DownloadWaiting.DescribeQueued(item).Description,
         DownloadStatus.Failed when !string.IsNullOrWhiteSpace(item.ErrorMessage)
             => item.ErrorMessage,
         DownloadStatus.Downloading => LiveProgressText(item.DownloadedBytes, item.TotalBytes, null, item.StatusDetail),
