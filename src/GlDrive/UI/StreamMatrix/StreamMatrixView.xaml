@@ -129,12 +129,11 @@
                                                 <ColumnDefinition Width="76"/>
                                             </Grid.ColumnDefinitions>
                                             <Rectangle Grid.Column="0" Width="9" Height="9" HorizontalAlignment="Left"
-                                                       Fill="{Binding Brush}">
-                                                <Rectangle.Effect>
-                                                    <DropShadowEffect Color="{Binding Color}" BlurRadius="8" ShadowDepth="0"
-                                                                      Opacity="{DynamicResource LaneGlowOpacity}"/>
-                                                </Rectangle.Effect>
+                                                       Fill="{Binding Brush}" Opacity="{DynamicResource LaneGlowOpacity}" IsHitTestVisible="False">
+                                                <Rectangle.Effect><BlurEffect Radius="8"/></Rectangle.Effect>
                                             </Rectangle>
+                                            <Rectangle Grid.Column="0" Width="9" Height="9" HorizontalAlignment="Left"
+                                                       Fill="{Binding Brush}"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Lane}" Style="{StaticResource Cell}"/>
                                             <TextBlock Grid.Column="2" Text="{Binding Net}" Style="{StaticResource Cell}"
                                                        Foreground="{DynamicResource StreamTextDimBrush}"/>

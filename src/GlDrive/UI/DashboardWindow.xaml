@@ -1131,7 +1131,7 @@
                         <TextBlock Grid.Column="1" Text="Player" VerticalAlignment="Center"/>
                     </Grid>
                 </TabItem.Header>
-                <Grid x:Name="PlayerTab" DataContext="{Binding Player}">
+                <Grid x:Name="PlayerTab" DataContext="{x:Null}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" MinWidth="260" MaxWidth="420"/>
                         <ColumnDefinition Width="5"/>
@@ -2386,7 +2386,7 @@
             </TabItem>
 
             <!-- Spread Tab -->
-            <TabItem x:Name="SpreadTab" AutomationProperties.Name="Spread">
+            <TabItem x:Name="SpreadTab" DataContext="{x:Null}" AutomationProperties.Name="Spread">
                 <TabItem.Header>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -2913,7 +2913,7 @@
             </TabItem>
 
             <!-- Browse Tab -->
-            <TabItem x:Name="BrowseTab" AutomationProperties.Name="Browse">
+            <TabItem x:Name="BrowseTab" DataContext="{x:Null}" AutomationProperties.Name="Browse">
                 <TabItem.Header>
                     <Grid>
                         <Grid.ColumnDefinitions>

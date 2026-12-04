@@ -12,12 +12,12 @@
         <ItemsControl.ItemTemplate>
             <DataTemplate DataType="{x:Type sm:LaneChipVm}">
                 <Grid Margin="6,2,0,2">
+                    <Border BorderBrush="{Binding Brush}" BorderThickness="1" IsHitTestVisible="False"
+                            Opacity="{DynamicResource LaneGlowOpacity}">
+                        <Border.Effect><BlurEffect Radius="7"/></Border.Effect>
+                    </Border>
                     <Border x:Name="Chip" Padding="6,1,7,1" BorderThickness="1"
                             BorderBrush="{Binding Brush}" Background="{DynamicResource StreamChipBackgroundBrush}">
-                        <Border.Effect>
-                            <DropShadowEffect Color="{Binding Color}" BlurRadius="7" ShadowDepth="0"
-                                              Opacity="{DynamicResource LaneGlowOpacity}"/>
-                        </Border.Effect>
                         <TextBlock FontFamily="{DynamicResource StreamMonoFontFamily}" FontSize="11">
                             <Run Text="{Binding Glyph, Mode=OneWay}" Foreground="{Binding Brush, Mode=OneWay}"/>
                             <Run Text="{Binding Label, Mode=OneWay}" Foreground="{Binding Brush, Mode=OneWay}" FontWeight="Bold"/>
