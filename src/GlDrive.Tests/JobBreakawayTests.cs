@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using GlDrive.Services;
 using static GlDrive.Services.JobBreakaway;
@@ -98,12 +99,13 @@ public class JobBreakawayTests
         // A pre-existing job that forbids breakaway (some CI runners) makes this unobservable.
         if (CurrentState() is JobState.BreakawayForbidden or JobState.ChildrenLeaveAutomatically) return;
 
-        var job = CreateJobObjectW(IntPtr.Zero, null);
-        Assert.NotEqual(IntPtr.Zero, job);
+        using var job = CreateJobObjectW(IntPtr.Zero, null);
+        Assert.False(job.IsInvalid);
         var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         Assert.True(SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(info)));
-        Assert.True(AssignProcessToJobObject(job, Process.GetCurrentProcess().Handle),
+        using var current = Process.GetCurrentProcess();
+        Assert.True(AssignProcessToJobObject(job, current.SafeHandle),
             $"AssignProcessToJobObject failed: {Marshal.GetLastWin32Error()}");
 
         Assert.Equal(JobState.BreakawayAllowed, CurrentState());
@@ -114,10 +116,10 @@ public class JobBreakawayTests
         using var detached = Process.GetProcessById(StartBrokenAway(cmd, args));
         try
         {
-            Assert.True(IsProcessInJob(plain.Handle, job, out var plainInJob));
+            Assert.True(IsProcessInJob(plain.Handle, job.DangerousGetHandle(), out var plainInJob));
             Assert.True(plainInJob, "control: a plain child must inherit the job");
 
-            Assert.True(IsProcessInJob(detached.Handle, job, out var detachedInJob));
+            Assert.True(IsProcessInJob(detached.Handle, job.DangerousGetHandle(), out var detachedInJob));
             Assert.False(detachedInJob, "the breakaway child must not be in the parent's job");
         }
         finally
@@ -140,12 +142,12 @@ public class JobBreakawayTests
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern IntPtr CreateJobObjectW(IntPtr attributes, string? name);
+    private static extern SafeFileHandle CreateJobObjectW(IntPtr attributes, string? name);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetInformationJobObject(IntPtr job, int infoClass,
+    private static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass,
         ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, int length);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
 }

@@ -20,7 +20,7 @@ public sealed class RequestSourceSearchLifetimeTests
     [InlineData(SearchMethod.SiteSearch)]
     public async Task First_source_returns_while_losing_command_drains_without_cancellation(SearchMethod method)
     {
-        using var f = new Fixture();
+        await using var f = new Fixture();
         var slowStarted = Signal();
         var slowFinish = Signal();
         var slowFinished = Signal();
@@ -55,7 +55,7 @@ public sealed class RequestSourceSearchLifetimeTests
     [InlineData(SearchMethod.SiteSearch, false)]
     public async Task Source_budget_stops_traversal_but_allows_current_command_to_drain(SearchMethod method, bool request)
     {
-        using var f = new Fixture();
+        await using var f = new Fixture();
         var started = Signal();
         var finish = Signal();
         CancellationToken wireToken = default;
@@ -88,7 +88,7 @@ public sealed class RequestSourceSearchLifetimeTests
     [InlineData(false)]
     public async Task Explicit_caller_cancellation_still_interrupts_the_wire_command(bool request)
     {
-        using var f = new Fixture();
+        await using var f = new Fixture();
         using var caller = new CancellationTokenSource();
         var started = Signal();
         CancellationToken wireToken = default;
@@ -110,7 +110,7 @@ public sealed class RequestSourceSearchLifetimeTests
     [Fact]
     public async Task Ending_race_does_not_interrupt_wire_command_or_return_its_late_match()
     {
-        using var f = new Fixture();
+        await using var f = new Fixture();
         using var stop = new CancellationTokenSource();
         var started = Signal();
         var finish = Signal();
@@ -141,7 +141,7 @@ public sealed class RequestSourceSearchLifetimeTests
     [InlineData(false)]
     public async Task Search_service_hard_deadline_still_bounds_an_unresponsive_command(bool request)
     {
-        using var f = new Fixture();
+        await using var f = new Fixture();
         CancellationToken wireToken = default;
         f.Add("slow", SearchMethod.LiveCrawl, async ct =>
         {
@@ -158,7 +158,7 @@ public sealed class RequestSourceSearchLifetimeTests
     [Fact]
     public async Task Excluded_site_and_never_source_are_not_selected_but_destination_skiplist_does_not_reject_source()
     {
-        using var f = new Fixture();
+        await using var f = new Fixture();
         var excludedCommands = 0;
         f.Add("excluded", SearchMethod.LiveCrawl, _ => { excludedCommands++; return Task.CompletedTask; });
         var never = f.Add("never", SearchMethod.LiveCrawl, _ => Task.CompletedTask);
@@ -171,7 +171,7 @@ public sealed class RequestSourceSearchLifetimeTests
         Assert.Equal(0, excludedCommands);
     }
 
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture : IAsyncDisposable
     {
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "gldrive-request-source-" + Guid.NewGuid().ToString("N"));
         private readonly AppConfig _config = new();
@@ -198,10 +198,10 @@ public sealed class RequestSourceSearchLifetimeTests
             return config;
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
             foreach (var search in _searches.Values) search.Dispose();
-            Manager.Dispose();
+            await Manager.BeginTeardown()!.WaitAsync(TimeSpan.FromSeconds(30));
             Directory.Delete(_directory, recursive: true);
         }
     }

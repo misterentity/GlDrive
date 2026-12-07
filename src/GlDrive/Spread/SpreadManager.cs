@@ -2088,10 +2088,19 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
 
     public void Dispose()
     {
+        // If a native call outlives the deadline, its gates remain valid until it exits.
+        if (BeginTeardown() is { } teardown && !teardown.Wait(TimeSpan.FromSeconds(5)))
+            Log.Warning("Spread shutdown exceeded 5 seconds; resource disposal deferred until workers exit");
+        GC.SuppressFinalize(this);
+    }
+
+    // Only the caller that starts shutdown owns the drain task.
+    internal Task? BeginTeardown()
+    {
         List<SpreadJob> jobs;
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed) return null;
             _shutdownQueueSnapshot = _activeRequests.Values.Select(r => r with { WasActive = true })
                 .Concat(_startingRequests).Concat(_raceQueue).ToList();
             _disposed = true;
@@ -2109,7 +2118,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
             catch (Exception ex) { Log.Warning(ex, "Failed to save final race ownership during shutdown"); }
         }
         var workers = _workers.StopAsync();
-        var teardown = Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try { await workers; }
             catch (Exception ex) { Log.Warning(ex, "Spread worker failed while stopping"); }
@@ -2132,10 +2141,6 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
                 catch (Exception ex) { Log.Warning(ex, "Spread pool dispose error"); }
             }));
         });
-        // If a native call outlives the deadline, its gates remain valid until it exits.
-        if (!teardown.Wait(TimeSpan.FromSeconds(5)))
-            Log.Warning("Spread shutdown exceeded 5 seconds; resource disposal deferred until workers exit");
-        GC.SuppressFinalize(this);
     }
 
     private static string SanitizeFtpPath(string path) =>
