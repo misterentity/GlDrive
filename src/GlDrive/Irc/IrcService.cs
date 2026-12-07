@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.IO;
 using System.Text;
@@ -292,6 +293,7 @@ public class IrcService : IDisposable
     private async Task RunAsync(CancellationToken ct)
     {
         var delay = _serverConfig.Pool.ReconnectInitialDelaySeconds;
+        var timeouts = new IrcConnectTimeouts();
         var maxDelay = _serverConfig.Pool.ReconnectMaxDelaySeconds;
         if (maxDelay <= 0) maxDelay = 120;
         if (delay <= 0) delay = 5;
@@ -300,8 +302,14 @@ public class IrcService : IDisposable
         {
             try
             {
-                _connectedAt = DateTime.UtcNow;
                 await ConnectAsync(ct);
+                _connectedAt = DateTime.UtcNow;
+                if (timeouts.Count > 0)
+                {
+                    Log.Information("IRC transport reconnected for {Server} after {Count} timeouts over {Duration}",
+                        _serverConfig.Name, timeouts.Count, _connectedAt - timeouts.FirstUtc);
+                    timeouts.Reset();
+                }
 
                 // Wait until disconnected
                 var tcs = new TaskCompletionSource();
@@ -338,7 +346,20 @@ public class IrcService : IDisposable
             catch (OperationCanceledException) { break; }
             catch (Exception ex)
             {
-                Log.Warning(ex, "IRC connection failed for {Server}", _serverConfig.Name);
+                if (ex is SocketException { SocketErrorCode: SocketError.TimedOut })
+                {
+                    var now = DateTime.UtcNow;
+                    if (timeouts.Record(now))
+                        Log.Warning(ex, "IRC connection timed out for {Server} ({Count} attempts since {FirstUtc})",
+                            _serverConfig.Name, timeouts.Count, timeouts.FirstUtc);
+                    else
+                        Log.Debug(ex, "IRC connection timeout repeated for {Server}", _serverConfig.Name);
+                }
+                else
+                {
+                    timeouts.Reset();
+                    Log.Warning(ex, "IRC connection failed for {Server}", _serverConfig.Name);
+                }
                 AddSystemMessage("*", $"Connection failed: {ex.Message}");
             }
 

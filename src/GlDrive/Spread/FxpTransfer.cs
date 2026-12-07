@@ -158,8 +158,14 @@ public class FxpTransfer
     /// three failure paths report here: before v3.19.11 only one logged, so a route demoted by a
     /// completion failure switched to Relay for 6 h without a line saying so.
     /// </summary>
-    private static void ReportDirectFailure(string srcServerId, string dstServerId, string error)
+    internal static void ReportDirectFailure(string srcServerId, string dstServerId, string error)
     {
+        // A missing source cannot be retrieved over either route. The caller still
+        // discards both sessions because the destination may have a pending STOR.
+        if (error.StartsWith("RETR failed: 550 ", StringComparison.OrdinalIgnoreCase)
+            && MkdFailureClassifier.IsSourceFileMissing(error))
+            return;
+
         switch (RecordDirectFailure(srcServerId, dstServerId, DateTime.UtcNow))
         {
             case DirectProbeFailure.First:

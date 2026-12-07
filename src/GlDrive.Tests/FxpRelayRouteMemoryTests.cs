@@ -137,6 +137,20 @@ public class FxpRelayRouteMemoryTests : IDisposable
         Assert.True(FxpTransfer.ShouldAttemptDirect("src", "", Now));
     }
 
+    [Fact]
+    public void Missing_source_preserves_the_direct_route_and_its_failure_allowance()
+    {
+        const string missing = "RETR failed: 550 /example.bin: No such file or directory.";
+        FxpTransfer.ReportDirectFailure("src", "dst", missing);
+        Assert.True(FxpTransfer.ShouldAttemptDirect("src", "dst", DateTime.UtcNow));
+        FxpTransfer.RecordDirectSuccess("src", "dst");
+        FxpTransfer.ReportDirectFailure("src", "dst", missing);
+        FxpTransfer.ReportDirectFailure("src", "dst", "Transfer timed out");
+        Assert.True(FxpTransfer.ShouldAttemptDirect("src", "dst", DateTime.UtcNow));
+        FxpTransfer.ReportDirectFailure("src", "dst", "Transfer timed out");
+        Assert.False(FxpTransfer.ShouldAttemptDirect("src", "dst", DateTime.UtcNow));
+    }
+
     private static string TempRouteFile() =>
         Path.Combine(Path.GetTempPath(), "gldrive-relay-routes-" + Guid.NewGuid().ToString("N"), "fxp-relay-routes.json");
 
