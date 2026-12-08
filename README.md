@@ -115,7 +115,6 @@ glftpd sites have quirks that off-the-shelf FTP clients handle badly. Each of th
 - Settings rebuild FTP resources only for connection, TLS, drive-mount and login-budget changes. Download options, server speed limits, cache options and spread rules apply without reconnecting; notification and search edits restart only their own workers, and IRC changes restart IRC independently. Active races retain their existing destination paths; new races use updated section routes. WinFsp's `fileInfoTimeoutMs` is a volume parameter and takes effect on the next drive mount. Removing spread sections retains the conservative main-pool size until that next connection rebuild.
 - **Auto-update** from GitHub Releases: SHA-256 mandatory, Authenticode issuer check when signed, installs automatically once no race is running
 - **Watchdog subprocess** + Windows Restart Manager for native crash recovery
-- Embedded WebView2 tabs (World Monitor / Discord / Streems) with serialized init and a fallback UI
 - Site import from FTPRush (XML/JSON) and FlashFXP (XML/DAT); remote glftpd installer over SSH
 
 See [docs/changelog.md](docs/changelog.md) for recent releases.
@@ -252,7 +251,7 @@ Version is read from `<Version>` in `src/GlDrive/GlDrive.csproj`. Run release bu
 | Media | Search · Player · Upcoming · Plex |
 | Comms | IRC · PreDB |
 | Transfers | Spread · Browse |
-| System | Mounts · World Monitor · Discord · Streems · AI Agent |
+| System | Mounts · AI Agent |
 
 Notifications and Search are drag sources for Downloads. PreDB searches release announcements and finds them on your servers. Spread shows active and queued races, a site scoreboard, the auto-race activity log and race history with skiplist traces. Browse is dual-pane with multi-select FXP. Mounts manages drives and trusted certificates.
 
@@ -375,7 +374,6 @@ Resume for `RETR` sends `REST <offset>` first. Before every FXP transfer, `TYPE 
 | **Race sits in "Waiting for remaining release files"** | The source is still incomplete or a listing is stale; it rechecks automatically. Check the race's file list in Spread |
 | **Update downloads but never applies** | Missing or mismatched `checksums.sha256`. Rebuild via `installer/release.ps1` |
 | **Watchdog restart loop** | Delete `%AppData%\GlDrive\.running` and `.updating` manually |
-| **WebView2 tabs blank** | Install the WebView2 Evergreen Runtime via the fallback-UI link |
 | **IRC can't join an invite-only channel** | Set `inviteNick` in the server's IRC config so `SITE INVITE` runs before the join |
 | **MCP client can't connect** | Settings → MCP → Check connection. Keep GlDrive running, and run the client as the same Windows user |
 

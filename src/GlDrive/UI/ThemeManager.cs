@@ -44,7 +44,7 @@ public static class ThemeManager
         RestoreMainDictOverrides();
         ApplyMainDictOverrides(newTheme);
         // No window-wide chrome: themes never re-parent window content (which also hosts the
-        // LibVLC video surface and WebView2). Scanline texture lives inside instrument wells only.
+        // LibVLC video surface). Scanline texture lives inside instrument wells only.
     }
 
     private static void ApplyMainDictOverrides(ResourceDictionary themeDict)

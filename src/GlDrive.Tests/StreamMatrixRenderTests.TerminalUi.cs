@@ -63,7 +63,7 @@ public partial class StreamMatrixRenderTests
         new() { Source = new Uri("pack://application:,,,/GlDrive;component/UI/DashboardControls.xaml") };
 
     // Cyberpunk used to wrap every window's content in an overlay grid, including the window that
-    // hosts LibVLC and WebView2. Applying a theme must leave content where it is.
+    // hosts LibVLC. Applying a theme must leave content where it is.
     private static void AssertThemeSwitchLeavesWindowContentAlone(string theme)
     {
         var content = new Grid();

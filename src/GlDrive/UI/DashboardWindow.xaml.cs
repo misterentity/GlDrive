@@ -18,9 +18,6 @@ public partial class DashboardWindow : Window
     private bool _preDbLoaded;
     private bool _spreadLoaded;
     private bool _browseLoaded;
-    private bool _worldMonitorLoaded;
-    private bool _discordLoaded;
-    private bool _streemsLoaded;
     private bool _playerLoaded;
     private Point _dragStartPoint;
     private PlayerViewModel? _playerVm;
@@ -639,23 +636,6 @@ public partial class DashboardWindow : Window
             BrowseTab.DataContext = _browseVm;
         }
 
-        if (header == "World Monitor" && !_worldMonitorLoaded)
-        {
-            _worldMonitorLoaded = true;
-            _ = WorldMonitorHost.InitializeAsync("https://www.worldmonitor.app/");
-        }
-
-        if (header == "Discord" && !_discordLoaded)
-        {
-            _discordLoaded = true;
-            _ = DiscordHost.InitializeAsync("https://discord.com/app", allowCrossOrigin: true);
-        }
-
-        if (header == "Streems" && !_streemsLoaded)
-        {
-            _streemsLoaded = true;
-            _ = StreemsHost.InitializeAsync("https://streems.redactor.site/", allowCrossOrigin: true);
-        }
     }
 
     // Movie poster card clicked

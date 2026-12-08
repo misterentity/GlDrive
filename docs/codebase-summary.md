@@ -43,7 +43,7 @@ Each folder under `src/GlDrive/` is a distinct subsystem. Dependencies flow top-
 
 | Subsystem | Responsibility | Key types |
 |---|---|---|
-| **UI** | WPF tray, dashboard, settings, wizard, extractor, IRC/spread/player/browse views | `TrayViewModel`, `DashboardWindow/ViewModel`, `SettingsWindow/ViewModel`, `WizardWindow`, `ExtractorWindow`, `IrcViewModel`, `SpreadViewModel`, `BrowseViewModel`, `PlayerViewModel`, `ThemeManager`, `WebViewHost` |
+| **UI** | WPF tray, dashboard, settings, wizard, extractor, IRC/spread/player/browse views | `TrayViewModel`, `DashboardWindow/ViewModel`, `SettingsWindow/ViewModel`, `WizardWindow`, `ExtractorWindow`, `IrcViewModel`, `SpreadViewModel`, `BrowseViewModel`, `PlayerViewModel`, `ThemeManager` |
 | **Services** | Lifecycle orchestration across servers; update distribution | `ServerManager`, `MountService`, `ConnectionMonitor`, `NewReleaseMonitor`, `SingleInstanceGuard`, `UpdateChecker` |
 | **Spread** | FXP racing engine, IRC-announce learning, race history | `SpreadManager`, `SpreadJob`, `FxpTransfer`, `SpreadScorer`, `SpeedTracker`, `FxpModeDetector`, `SkiplistEvaluator`, `RaceHistoryStore`, `IrcAnnounceListener`, `IrcPatternDetector` |
 | **Irc** | TLS IRC client with FiSH encryption and DH1080 key exchange | `IrcClient`, `IrcService`, `IrcMessage`, `FishCipher`, `FishBase64`, `Dh1080`, `FishKeyStore` |
@@ -77,7 +77,6 @@ All versions are pinned via `RestorePackagesWithLockFile = true`. Runtime depend
 | `SharpCompress` | 0.47.2 | runtime | RAR/ZIP/7z extraction in `ArchiveExtractor` and `MediaStreamServer` |
 | `System.IO.Hashing` | 9.0.14 | runtime | CRC32 for `SfvVerifier`; SHA-256 in `CertificateManager` / `UpdateChecker` |
 | `BouncyCastle.Cryptography` | 2.6.2 | runtime | Blowfish (ECB/CBC) for FiSH + BigInteger ops for DH1080 key exchange |
-| `Microsoft.Web.WebView2` | 1.0.3856.49 | runtime | Embedded Chromium for World Monitor / Discord / Streems dashboard tabs |
 | `LibVLCSharp` + `LibVLCSharp.WPF` | 3.9.6 | runtime | VLC bindings and WPF control for the in-app media player |
 | `VideoLAN.LibVLC.Windows` | 3.0.23 | runtime | Bundled LibVLC native DLLs |
 | `MonoTorrent` | 3.0.2 | runtime | DHT + torrent streaming via `TorrentStreamService` |

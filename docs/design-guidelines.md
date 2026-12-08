@@ -11,7 +11,7 @@ UI, theme, and UX conventions for the WPF surface. If you're building a new wind
 | Window | Location | Purpose |
 |---|---|---|
 | `TrayIconSetup` | `UI/TrayIconSetup.cs` | H.NotifyIcon configuration, right-click menu, left-click → Dashboard |
-| `DashboardWindow` | `UI/DashboardWindow.xaml` | Main activity hub: Notifications, Wishlist, Downloads, Search, Upcoming, PreDB, Player, Spread, Browse, World Monitor, Discord, Streems, IRC |
+| `DashboardWindow` | `UI/DashboardWindow.xaml` | Main activity hub: Notifications, Wishlist, Downloads, Search, Upcoming, PreDB, Player, Spread, Browse, IRC |
 | `SettingsWindow` | `UI/SettingsWindow.xaml` | Modal settings (Servers, Performance, Downloads, Notifications, Spread, Diagnostics) |
 | `ServerEditDialog` | `UI/ServerEditDialog.xaml` | Modal per-server config (Basic, Proxy, TLS, Cache, Pool, Notifications, Speed, Search, IRC, Spread) |
 | `WizardWindow` | `UI/WizardWindow.xaml.cs` | 5-step first-run wizard (Welcome → Connection → TLS → Mount → Confirm) |
@@ -102,7 +102,7 @@ Do **not**:
 
 ## Tabs and lazy init
 
-`DashboardWindow` has 12+ tabs. Some of them are expensive to initialize — the Player tab spins up LibVLC, the Spread tab starts a 2-second refresh timer, the WebView2 tabs go through serialized initialization. **Do not instantiate tab content in the constructor.** Follow the pattern:
+`DashboardWindow` has 12+ tabs. Some of them are expensive to initialize — the Player tab spins up LibVLC and the Spread tab starts a 2-second refresh timer. **Do not instantiate tab content in the constructor.** Follow the pattern:
 
 ```csharp
 private void TabControl_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -116,19 +116,6 @@ private void TabControl_SelectionChanged(object? sender, SelectionChangedEventAr
 ```
 
 The Spread tab goes further and uses `Activate()` / `Deactivate()` to start and stop its 2-second refresh timer when the tab becomes visible / hidden. Match that pattern for anything with a periodic background task.
-
-## WebView2 tabs
-
-`UI/WebViewHost.cs` is a `ContentControl` wrapper around `WebView2` with several guarantees:
-
-- **Serialized initialization.** A static `SemaphoreSlim` ensures `EnsureCoreWebView2Async` is never called concurrently. Nested `WebViewHost` instances queue up. Do not bypass this — WebView2 deadlocks if two instances initialize at the same time
-- **User data dir** pinned to `%AppData%\GlDrive\WebView2`
-- **DPI counter-scaling.** WPF + WebView2 double-scale on high-DPI displays; `WebViewHost` reads `CompositionTarget.TransformToDevice` and sets `ZoomFactor = 1 / dpiScale`
-- **Security posture.** DevTools off, context menus off, status bar off, browser message channels off
-- **Fallback UI** when the WebView2 runtime isn't installed: instructional text + "Copy to Clipboard" + "Run Installer"
-- **`allowCrossOrigin` parameter.** Default is off. OAuth flows (Discord, Streems) need to pass `true`
-
-Add new embedded-web tabs by instantiating `WebViewHost` and calling `InitializeAsync(url, allowCrossOrigin)`. Don't drop raw `WebView2` controls into XAML.
 
 ## Drag and drop
 

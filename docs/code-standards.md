@@ -123,7 +123,6 @@ The `SerilogSetup.SetLevel(string)` API exists specifically so the Settings dial
 - `RelayCommand` and `RelayCommand<T>` are defined in `UI/TrayViewModel.cs`. Reuse them. Don't add a new ICommand implementation per view
 - View models implement `INotifyPropertyChanged`, use a `SetField` helper, and mutate through setters so the UI updates
 - New dashboard content goes as a new TabItem in `DashboardWindow` with lazy initialization in `TabControl_SelectionChanged` — deferred init is load-bearing for startup time
-- `WebViewHost` serializes its own initialization via a static `SemaphoreSlim` — if you add a second WebView2 instance, make sure it goes through `WebViewHost` so that serialization stays intact
 - Dialogs are modal: `new FooDialog(...) { Owner = mainWindow }; dialog.ShowDialog();`
 
 ## When you touch FTP

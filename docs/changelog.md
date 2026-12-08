@@ -12,6 +12,11 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.51 — World Monitor, Discord and Streems tabs removed (2026-12-08)
+
+- The three embedded-website tabs are gone from the dashboard, and with them the WebView2
+  dependency. AI Agent is now tab 14.
+
 ## v3.20.47 — Problems list no longer reports settled conditions (2026-12-03)
 
 - An IRC-only site is not reported as "FTP unavailable": its FTP is off on purpose.

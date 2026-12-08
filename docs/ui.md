@@ -21,4 +21,3 @@ Known pieces to cover when authored (verify against code before writing):
 - `DashboardWindow` — cross-server search/downloads/wishlist/IRC/notifications/spread/browse.
 - `SettingsWindow` (MVVM), `WizardWindow` (5-step, code-behind), `ExtractorWindow`, `ServerEditDialog` (incl. the "AI Setup" button → [[spread#ai-assisted-rule-setup]]).
 - `ThemeManager` — swaps `ResourceDictionary`s at runtime; all XAML uses `DynamicResource`.
-- `WebViewHost` — serialized WebView2 init (`Content = _webView` before `EnsureCoreWebView2Async`).

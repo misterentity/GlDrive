@@ -3230,54 +3230,6 @@
                 </DockPanel>
             </TabItem>
 
-            <!-- World Monitor Tab -->
-            <TabItem AutomationProperties.Name="World Monitor">
-                <TabItem.Header>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="28"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="14" Style="{DynamicResource MicroTextStyle}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1" Text="World Monitor" VerticalAlignment="Center"/>
-                    </Grid>
-                </TabItem.Header>
-                <ui:WebViewHost x:Name="WorldMonitorHost"/>
-            </TabItem>
-
-            <!-- Discord Tab -->
-            <TabItem AutomationProperties.Name="Discord">
-                <TabItem.Header>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="28"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="15" Style="{DynamicResource MicroTextStyle}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1" Text="Discord" VerticalAlignment="Center"/>
-                    </Grid>
-                </TabItem.Header>
-                <ui:WebViewHost x:Name="DiscordHost"/>
-            </TabItem>
-
-            <!-- Streems Tab -->
-            <TabItem AutomationProperties.Name="Streems">
-                <TabItem.Header>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="28"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="16" Style="{DynamicResource MicroTextStyle}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1" Text="Streems" VerticalAlignment="Center"/>
-                    </Grid>
-                </TabItem.Header>
-                <ui:WebViewHost x:Name="StreemsHost"/>
-            </TabItem>
-
             <!-- AI Agent Tab -->
             <TabItem AutomationProperties.Name="AI Agent">
                 <TabItem.Header>
@@ -3287,7 +3239,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="17" Style="{DynamicResource MicroTextStyle}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="0" Text="14" Style="{DynamicResource MicroTextStyle}" VerticalAlignment="Center"/>
                         <TextBlock Grid.Column="1" Text="AI Agent" VerticalAlignment="Center"/>
                     </Grid>
                 </TabItem.Header>
