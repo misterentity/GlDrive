@@ -20,9 +20,11 @@ public class PreDbClient : IDisposable
         PropertyNameCaseInsensitive = true
     };
 
-    public PreDbClient()
+    public PreDbClient() : this(new HttpClientHandler()) { }
+
+    internal PreDbClient(HttpMessageHandler handler)
     {
-        _http = new HttpClient { BaseAddress = new Uri("https://api.predb.net/") };
+        _http = new HttpClient(handler) { BaseAddress = new Uri("https://api.predb.net/") };
         var version = typeof(PreDbClient).Assembly.GetName().Version;
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"GlDrive/{version}");
         _http.Timeout = TimeSpan.FromSeconds(15);
@@ -34,7 +36,7 @@ public class PreDbClient : IDisposable
 
         try
         {
-            var url = $"?q={Uri.EscapeDataString(query)}&count={count}&page={page}";
+            var url = $"?q={Uri.EscapeDataString(query)}&limit={Math.Clamp(count, 1, 100)}&page={Math.Clamp(page, 0, 99) + 1}";
             var json = await _http.GetStringAsync(url, ct);
             var resp = JsonSerializer.Deserialize<PreDbResponse>(json, JsonOptions);
             Backoff.RecordSuccess();
@@ -58,7 +60,7 @@ public class PreDbClient : IDisposable
 
         try
         {
-            var url = $"?count={count}";
+            var url = $"?limit={Math.Clamp(count, 1, 100)}";
             var json = await _http.GetStringAsync(url, ct);
             var resp = JsonSerializer.Deserialize<PreDbResponse>(json, JsonOptions);
             Backoff.RecordSuccess();
