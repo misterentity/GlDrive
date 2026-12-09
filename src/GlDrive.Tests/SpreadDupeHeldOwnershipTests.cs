@@ -22,6 +22,25 @@ public sealed class SpreadDupeHeldOwnershipTests
     private const string Sample = "Sample/release-sample.mkv";
 
     [Fact]
+    public async Task In_progress_upload_parks_only_its_destination_until_retry_or_full_listing()
+    {
+        await using var fixture = new Fixture();
+        fixture.Observe("source", 0, (Sample, 100), ("other.bin", 12));
+        fixture.Observe("destination", 0, (Sample, 40));
+        var deadlines = Field<Dictionary<(string, string), DateTime>>(fixture.Job, "_uploadRetryAt");
+        deadlines[(Sample.ToUpperInvariant(), "destination")] = DateTime.UtcNow.AddSeconds(30);
+        Assert.False(fixture.Owns("destination", Sample));
+        Assert.Equal("other.bin", fixture.NextTransfer()!.Value.file.Name);
+        fixture.Observe("destination", 1, (Sample, 40), ("other.bin", 12));
+        Assert.Null(fixture.NextTransfer());
+        deadlines[(Sample, "destination")] = DateTime.UtcNow.AddSeconds(-1);
+        Assert.Equal(Sample, fixture.NextTransfer()!.Value.file.Name);
+        fixture.Observe("destination", 2, (Sample, 100), ("other.bin", 12));
+        Assert.True(fixture.Owns("destination", Sample));
+        Assert.Null(fixture.NextTransfer());
+    }
+
+    [Fact]
     public async Task Source_growth_does_not_revoke_an_unresolved_dupe_verdict()
     {
         await using var fixture = new Fixture();

@@ -1645,6 +1645,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
             raceId: $"direct-{Guid.NewGuid():N}"[..16],
             srcServerId: srcServerId, dstServerId: dstServerId);
 
+        if (transfer.DestinationUploadPending) throw new IOException(transfer.ErrorMessage);
         if (!ok)
         {
             // Poison connections after failed transfer — GnuTLS session may be corrupt
@@ -1706,6 +1707,7 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
                 _config.Spread.TransferTimeoutSeconds, ct,
                 raceId: $"direct-{Guid.NewGuid():N}"[..16],
                 srcServerId: srcServerId, dstServerId: dstServerId);
+            if (transfer.DestinationUploadPending) return transfer.ErrorMessage;
             if (!ok)
             {
                 srcConn.Poison("direct FXP transfer failed");

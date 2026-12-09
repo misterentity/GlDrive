@@ -153,6 +153,8 @@ public partial class SpreadJob : IDisposable
     // site stops listing the file — then the dupe no longer stands.
     private readonly HashSet<(string fileName, string dstId)> _dupeHeld =
         new(new FileDstTupleComparer());
+    private readonly Dictionary<(string fileName, string dstId), DateTime> _uploadRetryAt =
+        new(new FileDstTupleComparer());
     // Latest confirmed delivery per destination, and the epoch the latest applied listing
     // of each site started at. A listing that started before a delivery cannot have seen
     // it, nor the zipscript stub/progress marker that delivery cleared.
@@ -183,6 +185,7 @@ public partial class SpreadJob : IDisposable
     // A retry time of DateTime.MaxValue means "dropped for this race" — exceeded
     // the ladder. Checked in FindBestTransfer + the all-dests-broken fail-fast.
     private readonly Dictionary<string, int> _destFailureCount = new();
+
     private readonly Dictionary<string, DateTime> _destRetryAt = new();
 
     // Issue #6: per-dest set of base paths denied by glftpd's dirscript ("553
@@ -2712,6 +2715,9 @@ public partial class SpreadJob : IDisposable
                             || dstPoolCd.IsThrottled || _poolRetryAt.GetValueOrDefault(dstId) > now)
                         { skippedCooldown++; continue; }
 
+                        if (_uploadRetryAt.GetValueOrDefault((fileName, dstId)) > now)
+                        { skippedBackoff++; continue; }
+
                         // Per-destination backoff. The dest recently failed and
                         // is parked until retryAt; MaxValue means dropped from
                         // this race entirely (blew the backoff ladder).
@@ -3024,6 +3030,13 @@ public partial class SpreadJob : IDisposable
                 raceId: Id, srcServerId: srcId, dstServerId: dstId,
                 fileSizeBytes: file.Size);
 
+            if (transfer.DestinationUploadPending)
+            {
+                lock (_ownershipLock)
+                    _uploadRetryAt[(file.Name, dstId)] = DateTime.UtcNow.AddSeconds(30);
+                _forceScan = true;
+                return;
+            }
             if (ok)
             {
                 var duration = DateTime.UtcNow - startTime;
@@ -3868,7 +3881,7 @@ public partial class SpreadJob : IDisposable
         {
             DateTime? earliest = null;
             var now = DateTime.UtcNow;
-            foreach (var at in _destRetryAt.Values.Concat(_poolRetryAt.Values))
+            foreach (var at in _destRetryAt.Values.Concat(_poolRetryAt.Values).Concat(_uploadRetryAt.Values))
             {
                 if (at == DateTime.MaxValue || at <= now) continue; // dropped or already eligible
                 if (earliest == null || at < earliest) earliest = at;

@@ -23,10 +23,12 @@ public sealed class FxpTransferTelemetryTests
     [InlineData(FxpMode.PasvPasv, FxpMode.PasvPasv, true)]
     [InlineData(FxpMode.PasvCpsv, FxpMode.PasvCpsv, false)]
     [InlineData(FxpMode.PasvCpsv, FxpMode.PasvCpsv, true)]
-    public async Task RealExecutionReportsActualDirectProtocolAndDuplicateOutcome(FxpMode requested, FxpMode expected, bool duplicate)
+    [InlineData(FxpMode.Relay, FxpMode.CpsvPasv, true, true)]
+    [InlineData(FxpMode.PasvPasv, FxpMode.PasvPasv, true, true)]
+    public async Task RealExecutionReportsActualDirectProtocolAndDuplicateOutcome(FxpMode requested, FxpMode expected, bool duplicate, bool pending = false)
     {
         await using var sourceServer = new ControlServer(cpsvAvailable: requested == FxpMode.Relay);
-        await using var destinationServer = new ControlServer(duplicate: duplicate);
+        await using var destinationServer = new ControlServer(duplicate: duplicate, pending: pending);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var sourceClient = Client(sourceServer.Port);
         using var destinationClient = Client(destinationServer.Port);
@@ -37,15 +39,16 @@ public sealed class FxpTransferTelemetryTests
         FileTransferEvent? observed = null;
         var transfer = new FxpTransfer(evt => observed = evt);
 
-        Assert.True(await transfer.ExecuteAsync(source, destination, "/fixture/file.bin", "/target/file.bin",
+        Assert.Equal(!pending, await transfer.ExecuteAsync(source, destination, "/fixture/file.bin", "/target/file.bin",
             requested, 3, timeout.Token, "race-fixture", Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), 4096));
 
         Assert.NotNull(observed);
         Assert.Equal(expected.ToString(), observed.TransferMode);
-        Assert.Equal(duplicate, observed.DuplicateSkipped);
-        Assert.Null(observed.AbortReason);
-        Assert.Equal(4096, observed.Bytes); // Preserve existing expected-byte telemetry semantics.
-        Assert.Equal(duplicate, transfer.WasDupe);
+        Assert.Equal(duplicate && !pending, observed.DuplicateSkipped);
+        Assert.Equal(pending ? "Destination reports an upload in progress" : null, observed.AbortReason);
+        Assert.Equal(pending ? 0 : 4096, observed.Bytes); // Preserve existing expected-byte telemetry semantics.
+        Assert.Equal(duplicate && !pending, transfer.WasDupe);
+        Assert.Equal(pending, transfer.DestinationUploadPending);
         Assert.Equal(!duplicate, sourceServer.Commands.Any(command => command.StartsWith("RETR ", StringComparison.Ordinal)));
         Assert.Contains(destinationServer.Commands, command => command.StartsWith("STOR ", StringComparison.Ordinal));
         Assert.False(source.Poisoned);
@@ -242,17 +245,17 @@ public sealed class FxpTransferTelemetryTests
         private readonly TimeSpan _completionDelay;
 
         public ControlServer(bool duplicate = false, bool rejectPassive = false, bool cpsvAvailable = false,
-            Task? storGate = null, TaskCompletionSource? onRetr = null, TimeSpan completionDelay = default)
+            Task? storGate = null, TaskCompletionSource? onRetr = null, TimeSpan completionDelay = default, bool pending = false)
         {
             _completionDelay = completionDelay;
             _cpsvAvailable = cpsvAvailable;
             _storGate = storGate;
             _onRetr = onRetr;
             _listener.Start();
-            _worker = Serve(duplicate, rejectPassive);
+            _worker = Serve(duplicate, rejectPassive, pending);
         }
 
-        private async Task Serve(bool duplicate, bool rejectPassive)
+        private async Task Serve(bool duplicate, bool rejectPassive, bool pending)
         {
             try
             {
@@ -277,6 +280,7 @@ public sealed class FxpTransferTelemetryTests
                         "PASV" => rejectPassive ? "425 Passive unavailable" : "227 Entering Passive Mode (127,0,0,1,8,1)",
                         "CPSV" when _cpsvAvailable => "227 Entering Passive Mode (127,0,0,1,8,2)",
                         "CPSV" => "500 Synthetic fixture has no data channel",
+                        "STOR" when pending => "553 File is being uploaded by fixture",
                         "STOR" when duplicate => "553 File already exists",
                         "STOR" or "RETR" => "150 Opening synthetic transfer",
                         "QUIT" => "221 Goodbye",

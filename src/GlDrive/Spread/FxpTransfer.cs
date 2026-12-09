@@ -235,6 +235,7 @@ public class FxpTransfer
     /// and log the outcome as a dupe-skip rather than a true transfer.
     /// </summary>
     public bool WasDupe { get; private set; }
+    public bool DestinationUploadPending { get; private set; }
 
     /// <summary>
     /// Optional callback invoked just before STOR to create destination directories.
@@ -426,11 +427,11 @@ public class FxpTransfer
                 SrcServer     = srcServerId,
                 DstServer     = dstServerId,
                 File          = srcPath,
-                Bytes         = TotalBytes > 0 ? TotalBytes : fileSizeBytes,  // Measured (Relay) else expected (size was passed at call site)
+                Bytes         = DestinationUploadPending ? 0 : TotalBytes > 0 ? TotalBytes : fileSizeBytes,  // Measured (Relay) else expected (size was passed at call site)
                 ElapsedMs     = totalSw.ElapsedMilliseconds,
                 TtfbMs        = 0,   // not measurable via FluentFTP server-to-server API
                 PasvLatencyMs = pasvSw.ElapsedMilliseconds,
-                AbortReason   = abortReason,
+                AbortReason   = abortReason ?? (DestinationUploadPending ? ErrorMessage : null),
                 TransferMode  = actualMode.ToString(),
                 DuplicateSkipped = WasDupe
             });
@@ -441,7 +442,7 @@ public class FxpTransfer
         }
 
         cancellation?.Throw();
-        return ok;
+        return ok && !DestinationUploadPending;
     }
 
     /// <summary>
@@ -543,12 +544,7 @@ public class FxpTransfer
         var storReply = await dst.Execute($"STOR {Ftp.CpsvDataHelper.SanitizeFtpPath(dstPath)}", ct);
         if (IsDupeRejection(storReply))
         {
-            WasDupe = true;
-            pasvSw.Stop();
-            SetState(TransferState.Complete);
-            Log.Information("FXP dupe-skip (PasvPasv): {Path} already on dest — {Msg}",
-                dstPath, storReply.Message);
-            return true;
+            return DupeSkip(dstPath, storReply, pasvSw);
         }
         if (storReply.Code != "150" && storReply.Code != "125")
             throw Fault(FxpFaultSide.Dest, $"STOR failed: {storReply.Code} {storReply.Message}");
@@ -598,12 +594,7 @@ public class FxpTransfer
         var storReply = await dst.Execute($"STOR {Ftp.CpsvDataHelper.SanitizeFtpPath(dstPath)}", ct);
         if (IsDupeRejection(storReply))
         {
-            WasDupe = true;
-            pasvSw.Stop();
-            SetState(TransferState.Complete);
-            Log.Information("FXP dupe-skip (CpsvPasv): {Path} already on dest — {Msg}",
-                dstPath, storReply.Message);
-            return true;
+            return DupeSkip(dstPath, storReply, pasvSw);
         }
         if (storReply.Code != "150" && storReply.Code != "125")
             throw Fault(FxpFaultSide.Dest, $"STOR failed: {storReply.Code} {storReply.Message}");
@@ -706,10 +697,19 @@ public class FxpTransfer
 
     private bool DupeSkip(string dstPath, FtpReply reply, Stopwatch pasvSw)
     {
-        WasDupe = true;
         pasvSw.Stop();
+        if (reply.Message?.Contains("being uploaded by", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            DestinationUploadPending = true;
+            ErrorMessage = "Destination reports an upload in progress";
+            SetState(TransferState.Error);
+            Log.Information("FXP deferred: {Path} is being uploaded", dstPath);
+            // The rejection was handled. Finish normal control-session cleanup.
+            return true;
+        }
+        WasDupe = true;
         SetState(TransferState.Complete);
-        Log.Information("FXP dupe-skip (direct): {Path} already on dest — {Msg}", dstPath, reply.Message);
+        Log.Information("FXP dupe-skip: {Path} already on dest — {Msg}", dstPath, reply.Message);
         return true;
     }
 
@@ -817,12 +817,7 @@ public class FxpTransfer
         var storReply = await dst.Execute($"STOR {Ftp.CpsvDataHelper.SanitizeFtpPath(dstPath)}", ct);
         if (IsDupeRejection(storReply))
         {
-            WasDupe = true;
-            pasvSw.Stop();
-            SetState(TransferState.Complete);
-            Log.Information("FXP dupe-skip (PasvCpsv): {Path} already on dest — {Msg}",
-                dstPath, storReply.Message);
-            return true;
+            return DupeSkip(dstPath, storReply, pasvSw);
         }
         if (storReply.Code != "150" && storReply.Code != "125")
             throw Fault(FxpFaultSide.Dest, $"STOR failed: {storReply.Code} {storReply.Message}");
@@ -876,7 +871,6 @@ public class FxpTransfer
                 // doesn't keep streaming into the closed data channel. ABOR is
                 // best-effort — if it fails the caller will dispose the conn
                 // and we'll get a fresh one from the pool.
-                WasDupe = true;
                 // The accepted RETR has the source mid data-TLS handshake, waiting on us as
                 // the TLS server. Until it fails, glftpd sends neither the RETR's final reply
                 // nor (sometimes) ABOR's: closing our end fails it now. Left open, every relay
@@ -907,11 +901,7 @@ public class FxpTransfer
                 // and FluentFTP already consumed the rejection reply — nothing is
                 // outstanding on that control channel.
                 CpsvDataHelper.EndDataSequence(dst);
-                pasvSw.Stop();
-                SetState(TransferState.Complete);
-                Log.Information("FXP dupe-skip (Relay): {Path} already on dest — {Msg}",
-                    dstPath, storReply.Message);
-                return true;
+                return DupeSkip(dstPath, storReply, pasvSw);
             }
             if (storReply.Code != "150" && storReply.Code != "125")
             {
