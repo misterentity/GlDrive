@@ -75,11 +75,12 @@ public class ConnectionMonitor
                 await Task.Delay(TimeSpan.FromSeconds(_config.KeepaliveIntervalSeconds), ct);
 
                 // Health check through an exclusively borrowed session.
+                bool probed;
                 Exception? failure = null;
                 var checkStarted = DateTime.UtcNow;
                 try
                 {
-                    await CheckHealthAsync(ct);
+                    probed = await CheckHealthAsync(ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -87,6 +88,7 @@ public class ConnectionMonitor
                 }
                 catch (Exception ex)
                 {
+                    probed = true;
                     failure = ex;
                 }
                 ct.ThrowIfCancellationRequested();
@@ -94,6 +96,8 @@ public class ConnectionMonitor
                 // Log periodic metrics every ~5 minutes (10 cycles at 30s interval)
                 if (++_healthCheckCount % 10 == 0)
                     PeriodicMetricsCallback?.Invoke();
+
+                if (!probed) continue;
 
                 if (failure == null && !_wasConnected)
                 {
@@ -111,7 +115,7 @@ public class ConnectionMonitor
                     await AttemptReconnect(ct);
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
             }
@@ -122,7 +126,7 @@ public class ConnectionMonitor
         }
     }
 
-    private Task CheckHealthAsync(CancellationToken ct) =>
+    private Task<bool> CheckHealthAsync(CancellationToken ct) =>
         ProbeWithOneRetryAsync(ProbeFreshBorrowAsync,
             first => Log.Debug(first, "ConnectionMonitor[{Server}]: one pooled login failed its probe — re-probing on a fresh borrow before declaring the server lost", _factory.Host),
             ct);
@@ -146,16 +150,26 @@ public class ConnectionMonitor
     /// logins on their own clock. Declare the server lost only when a second, freshly
     /// borrowed login fails too. Borrow failures propagate as before (no extra login).
     /// </summary>
-    internal static async Task ProbeWithOneRetryAsync(
+    internal static async Task<bool> ProbeWithOneRetryAsync(
         Func<CancellationToken, Task<Exception?>> probeFreshBorrow, Action<Exception> onFirstFailure,
         CancellationToken ct)
     {
-        var first = await probeFreshBorrow(ct);
-        if (first is null) return;
-        onFirstFailure(first);
-        var second = await probeFreshBorrow(ct);
-        if (second is not null)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(second);
+        try
+        {
+            var first = await probeFreshBorrow(ct);
+            if (first is null) return true;
+            onFirstFailure(first);
+            var second = await probeFreshBorrow(ct);
+            if (second is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(second);
+            return true;
+        }
+        catch (FtpLoginHeldException ex) when (ex.SiteHealthHold)
+        {
+            // Local admission deferred the borrow. Keep the last observed connection state.
+            ct.ThrowIfCancellationRequested();
+            return false;
+        }
     }
 
     internal static async Task ProbeConnectionAsync(
@@ -207,14 +221,14 @@ public class ConnectionMonitor
                 await _pool.Initialize(ct);
                 // Initialize is a no-op when another connection already exists. Verify
                 // a real reply before announcing recovery, even in a nonempty pool.
-                await CheckHealthAsync(ct);
+                if (!await CheckHealthAsync(ct)) continue;
                 ct.ThrowIfCancellationRequested();
                 _wasConnected = true;
                 Log.Information("ConnectionMonitor[{Server}]: reconnected successfully", _factory.Host);
                 ConnectionRestored?.Invoke();
                 return;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }

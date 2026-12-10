@@ -56,6 +56,22 @@ public sealed class IdleReapAndSkipReasonTests
         Assert.Equal(1, probes);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Site_health_hold_leaves_probe_inconclusive(int heldBorrow)
+    {
+        var borrows = 0;
+        var probed = await ConnectionMonitor.ProbeWithOneRetryAsync(_ =>
+        {
+            if (++borrows == heldBorrow)
+                throw new FtpLoginHeldException("deferred", false, DateTime.UtcNow.AddMinutes(1), siteHealthHold: true);
+            return Task.FromResult<Exception?>(new IOException("idle login reaped"));
+        }, _ => { }, CancellationToken.None);
+        Assert.False(probed);
+        Assert.Equal(heldBorrow, borrows);
+    }
+
     [Fact]
     public async Task Borrow_failure_is_not_retried()
     {
