@@ -1,6 +1,7 @@
 using System.IO;
 using FluentFTP.Exceptions;
 using GlDrive.Config;
+using GlDrive.Ftp;
 using GlDrive.Spread;
 
 namespace GlDrive.Downloads;
@@ -21,10 +22,15 @@ internal sealed class DownloadRelocation(Func<ServerConfig> server,
         {
             if (current is FileNotFoundException && current.Message.StartsWith("Remote path does not exist", StringComparison.Ordinal))
                 return true;
-            if (current is FtpCommandException ftp && ftp.CompletionCode == "550" &&
-                (ftp.Message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
-                 ftp.Message.Contains("no such", StringComparison.OrdinalIgnoreCase) ||
-                 ftp.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase))) return true;
+            var message = current switch
+            {
+                FtpCommandException { CompletionCode: "550" } ftp => ftp.Message,
+                DataCommandRejectedException { Code: "550" } rejected => rejected.ReplyMessage,
+                _ => null
+            };
+            if (message != null && (message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("no such", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("does not exist", StringComparison.OrdinalIgnoreCase))) return true;
         }
         return false;
     }

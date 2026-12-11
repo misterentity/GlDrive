@@ -19,11 +19,13 @@ public sealed class DataCommandRejectedException : IOException
     {
         Verb = verb;
         Code = reply.Code ?? "";
+        ReplyMessage = reply.Message ?? "";
         ControlChannelInSync = controlChannelInSync;
     }
 
     public string Verb { get; }
     public string Code { get; }
+    public string ReplyMessage { get; }
     public bool ControlChannelInSync { get; }
 }
 

@@ -239,6 +239,16 @@ public sealed class DownloadRelocationTests
         }
     }
 
+    [Theory]
+    [InlineData("RETR", "550", "No such file or directory", true)]
+    [InlineData("LIST /not found", "550", "Permission denied", false)]
+    [InlineData("RETR", "450", "File not found", false)]
+    public void DataCommandRelocationUsesServerReply(string verb, string code, string message, bool expected)
+    {
+        var rejection = new DataCommandRejectedException(verb, new FluentFTP.FtpReply { Code = code, Message = message }, true);
+        Assert.Equal(expected, DownloadRelocation.IsMissingRemotePath(new IOException("Download failed", rejection)));
+    }
+
     private sealed class MovedSource : IDownloadSource
     {
         public bool IsInCooldown => false;
