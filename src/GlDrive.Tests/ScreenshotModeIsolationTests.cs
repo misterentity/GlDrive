@@ -71,6 +71,7 @@ public sealed class ScreenshotModeIsolationTests
 
         Assert.Contains("config.Downloads.LocalPath = @\"C:\\Downloads\\GlDrive\"", source);
         Assert.Contains("new SettingsWindow(config, serverManager, readLocalState: false)", source);
+        Assert.Contains("new CleanupWindow(readLocalState: false)", source);
         Assert.Contains("new NotificationStore(persistToDisk: false)", source);
     }
 

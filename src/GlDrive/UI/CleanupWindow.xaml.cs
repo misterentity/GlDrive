@@ -29,15 +29,20 @@ public partial class CleanupWindow : Window
     private string _root = "";
     private bool _busy;
 
-    public CleanupWindow()
+    public CleanupWindow() : this(readLocalState: true) { }
+
+    internal CleanupWindow(bool readLocalState)
     {
         InitializeComponent();
         ResultsGrid.ItemsSource = Items;
-        try { ScanPath.ItemsSource = CompanionReport.Roots(ConfigManager.Load()); }
-        catch (Exception ex) { Log.Warning(ex, "Cannot load cleanup locations"); }
-        try { ProtectedNames.ItemsSource = CompanionReport.Protected(); }
-        catch (Exception ex) { Log.Warning(ex,"Could not load protection list"); }
-        LoadSaved();
+        if (readLocalState)
+        {
+            try { ScanPath.ItemsSource = CompanionReport.Roots(ConfigManager.Load()); }
+            catch (Exception ex) { Log.Warning(ex, "Cannot load cleanup locations"); }
+            try { ProtectedNames.ItemsSource = CompanionReport.Protected(); }
+            catch (Exception ex) { Log.Warning(ex,"Could not load protection list"); }
+            LoadSaved();
+        }
         InvalidateScan();
         ScanPath.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
             new TextChangedEventHandler((_,_) => InvalidateScan()));

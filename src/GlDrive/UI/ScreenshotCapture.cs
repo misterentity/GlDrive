@@ -620,11 +620,14 @@ internal static class ScreenshotCapture
         RenderToFile(extractor, "extractor-minimum.png");
         extractor.Close();
 
-        var cleanup = new CleanupWindow();
+        var cleanup = new CleanupWindow(readLocalState: false);
         cleanup.Show();
         cleanup.UpdateLayout();
         DoEvents();
         RenderToFile(cleanup, "cleanup-empty.png");
+        cleanup.Category.SelectedIndex = 0;
+        cleanup.ScanPath.Text = @"C:\Media";
+        DoEvents();
         cleanup.Items.Add(new CleanupItem
         {
             FolderName = "Sample.Documentary.2026.1080p.WEB",
@@ -642,11 +645,9 @@ internal static class ScreenshotCapture
             FolderName = "Sample.Album.2026.FLAC", FolderPath = @"C:\Media\Music\Sample.Album.2026.FLAC",
             ArchiveCount = 1, ArchiveSize = 440401920L, SizeText = "420 MB", MediaCount = 10, Status = "Cleaned"
         });
-        ((TextBox)cleanup.FindName("ScanPath")).Text = @"C:\Media";
-        ((TextBlock)cleanup.FindName("ScanHint")).Visibility = Visibility.Collapsed;
-        ((TextBlock)cleanup.FindName("SummaryText")).Text = "2 folders with leftover archives — 3.6 GB reclaimable";
-        ((Button)cleanup.FindName("CleanAllButton")).IsEnabled = true;
-        ((DataGrid)cleanup.FindName("ResultsGrid")).SelectedIndex = 0;
+        cleanup.ScanHint.Visibility = Visibility.Collapsed;
+        cleanup.SummaryText.Text = "2 folders with leftover archives — 3.6 GB reclaimable";
+        cleanup.ResultsGrid.SelectedIndex = 0;
         cleanup.Width = cleanup.MinWidth;
         cleanup.Height = cleanup.MinHeight;
         cleanup.UpdateLayout();
