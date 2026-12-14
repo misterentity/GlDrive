@@ -161,8 +161,9 @@ public class DownloadManager : IDisposable
         foreach (var item in _store.Items.Where(i => i.Status == DownloadStatus.Queued))
             EnqueueForProcessing(item);
 
-        _processorTask = ProcessLoop(_cts.Token);
-        _progressPersistTask = PersistProgressLoop(_cts.Token);
+        var token = _cts.Token;
+        _processorTask = Task.Run(() => ProcessLoop(token));
+        _progressPersistTask = Task.Run(() => PersistProgressLoop(token));
         Log.Information("DownloadManager started (max concurrent: {Max})", _config.MaxConcurrentDownloads);
     }
 

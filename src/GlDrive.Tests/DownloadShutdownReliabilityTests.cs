@@ -8,6 +8,49 @@ namespace GlDrive.Tests;
 
 public class DownloadShutdownReliabilityTests
 {
+    private sealed class TrackingContext : SynchronizationContext
+    {
+        private int _posts;
+        public int Posts => Volatile.Read(ref _posts);
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Interlocked.Increment(ref _posts);
+            base.Post(callback, state);
+        }
+    }
+
+    [Fact]
+    public async Task Idle_workers_can_drain_without_posting_to_the_startup_dispatcher()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"shutdown-{Guid.NewGuid():N}.json");
+        var manager = new DownloadManager(DownloadStore.ForFile(path), null!, null!, new DownloadConfig());
+        try
+        {
+            var dispatcher = new TrackingContext();
+            var previous = SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(dispatcher);
+                manager.Start();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            await Task.Run(() => manager.StopAsync());
+            Assert.Equal(0, dispatcher.Posts);
+            manager.Start();
+            await manager.StopAsync();
+        }
+        finally
+        {
+            manager.Dispose();
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task Manager_restarts_only_after_workers_stop_and_cannot_restart_after_disposal()
     {
