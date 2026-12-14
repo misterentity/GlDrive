@@ -52,7 +52,13 @@ public sealed record PlexMediaFile(string Path, string VideoResolution);
 /// <summary>A detached catalog observation. A Plex path does not prove a local file exists.</summary>
 public sealed record PlexLibraryItem(string RatingKey, string Title, string Type, int? Year,
     string? SeriesTitle, int? Season, int? Episode, IReadOnlyList<string> Guids,
-    IReadOnlyList<PlexMediaFile> Files);
+    IReadOnlyList<PlexMediaFile> Files)
+{
+    public int? ViewCount { get; init; }
+    public int? LastViewedAt { get; init; }
+    public long? ResumeOffset { get; init; }
+    public string? PlexSeriesId { get; init; }
+}
 
 // ---- shared_servers (who currently has access) ----
 

@@ -15,8 +15,8 @@ public sealed class ApplicationAutomation(Func<UpdateChecker> updater) : IAutoma
         AutomationToolDefinition.Create("app.restart", "Restart GlDrive to apply saved configuration. Stops ongoing app activity and invalidates current automation jobs. Reconnect after the app starts.", Schema(new { }), destructive: true),
         AutomationToolDefinition.Create("app.update_check", "Check the app's configured GitHub release feed for an update.", Schema(new { }), true),
         AutomationToolDefinition.Create("app.update_install", "Download and install the newest official release through the existing signature-verified updater. May require Windows approval and closes the current app.", Schema(new { }), destructive: true),
-        AutomationToolDefinition.Create("cleanup.scan", "Find leftover archive files beside extracted media beneath an absolute local directory. Scans at most five directory levels; skips junctions. Presence of media is a heuristic, not verification that extraction succeeded.", Schema(new { root = new { type = "string", maxLength = 4096 } }, "root"), true),
-        AutomationToolDefinition.Create("cleanup.delete", "Delete explicitly selected leftover archive files returned by cleanup.scan. Revalidates candidates and scope before deleting; never deletes media or directories.", Schema(new { root = new { type = "string", maxLength = 4096 }, files = new { type = "array", minItems = 1, maxItems = 1000, items = new { type = "string", maxLength = 4096 } } }, "root", "files"), destructive: true)
+        AutomationToolDefinition.Create("cleanup.scan", "Find cleanup suggestions, duplicate candidates, other editions (versions), old media (30+ days), largest media, sample clips, archives beside media (default), empty folders or caches. Duplicate removal requires exact comparison.", Schema(new { kind = new { type = "string", @enum = new[] { "archives", "empty", "cache", "suggested", "duplicates", "old", "largest", "samples", "versions" } }, root = new { type = "string", maxLength = 4096 }, offset = new { type = "integer", minimum = 0 }, limit = new { type = "integer", minimum = 1, maximum = 1000 } }, "root"), true),
+        AutomationToolDefinition.Create("cleanup.delete", "Permanently delete reviewed cleanup.scan paths of the same kind. Media requires matching revisions, up to 100 per batch. Empty folders must still be empty. Protected titles are excluded.", Schema(new { kind = new { type = "string", @enum = new[] { "archives", "empty", "cache", "suggested", "duplicates", "old", "largest", "samples", "versions" } }, root = new { type = "string", maxLength = 4096 }, revisions = new { type = "array", minItems = 1, maxItems = 1000, items = new { type = "string", maxLength = 64 } }, files = new { type = "array", minItems = 1, maxItems = 1000, items = new { type = "string", maxLength = 4096 } } }, "root", "files"), destructive: true)
     ];
 
     public async Task<object?> ExecuteAsync(string operation, JsonElement arguments, CancellationToken ct)
@@ -62,21 +62,20 @@ public sealed class ApplicationAutomation(Func<UpdateChecker> updater) : IAutoma
             if (!Path.IsPathFullyQualified(root) || !Directory.Exists(root)) throw new ArgumentException("root must be an existing absolute directory");
             root = Path.GetFullPath(root);
             if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("root cannot be a junction or symbolic link");
-            var candidates = await Task.Run(() => CleanupWindow.ScanForLeftovers(root), ct);
-            if (operation == "cleanup.scan") return new { folders = candidates.Take(1000).ToArray(), total = candidates.Count, truncated = candidates.Count > 1000 };
-            if (operation != "cleanup.delete") throw new KeyNotFoundException("Unknown cleanup action");
-            var eligible = candidates.SelectMany(c => c.ArchiveFiles).Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var files = arguments.GetProperty("files").EnumerateArray().Select(p => Path.GetFullPath(p.GetString()!)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            foreach (var file in files)
-                if (!eligible.Contains(file) || !IsContainedRegularFile(root, file)) throw new ArgumentException("A selected file is no longer an eligible archive beneath root; scan again");
-            var removed = new List<string>();
-            foreach (var file in files)
+            var kind = arguments.TryGetProperty("kind",out var mode) ? mode.GetString()! : "archives";
+            if (operation == "cleanup.scan")
             {
-                ct.ThrowIfCancellationRequested();
-                // Recheck links immediately before the individual delete.
-                if (!IsContainedRegularFile(root, file)) throw new IOException("Cleanup path changed during operation");
-                File.Delete(file); removed.Add(file);
+                bool partial = false;
+                var candidates = await Task.Run(() => CleanupPlan.Scan(root,kind,ct,out partial),ct);
+                var offset = arguments.TryGetProperty("offset",out var skip) ? Math.Max(0,skip.GetInt32()) : 0;
+                var limit = arguments.TryGetProperty("limit",out var take) ? Math.Clamp(take.GetInt32(),1,1000) : 1000;
+                var page = candidates.Skip(offset).Take(limit).ToArray();
+                return new { kind, folders = page, total = candidates.Count, offset, partial, truncated = partial || offset + (long)page.Length < candidates.Count };
             }
+            if (operation != "cleanup.delete") throw new KeyNotFoundException("Unknown cleanup action");
+            var files = arguments.GetProperty("files").EnumerateArray().Select(x => x.GetString()!).ToArray();
+            var revisions = arguments.TryGetProperty("revisions",out var snapshots) ? snapshots.EnumerateArray().Select(x=>x.GetString()!).ToArray() : null;
+            var removed = await Task.Run(() => CleanupPlan.Remove(root,kind,files,ct,revisions),ct);
             return new { deleted = removed };
         }
         throw new KeyNotFoundException("Unknown application operation");

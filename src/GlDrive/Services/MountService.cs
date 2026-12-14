@@ -74,6 +74,7 @@ public class MountService : IDisposable
     public FtpOperations? Ftp => _ftp;
     public DirectoryCache? Cache => _cache;
     public DownloadManager? Downloads => _downloadManager;
+    internal event Action? TransferChanged;
     public FtpSearchService? Search => _searchService;
     public WishlistMatcher? Matcher => _wishlistMatcher;
 
@@ -252,6 +253,8 @@ public class MountService : IDisposable
             };
             _downloadManager = new DownloadManager(downloadStore, _ftp, _streamingDownloader,
                 _downloadConfig, _diskReservation);
+            _downloadManager.DownloadStatusChanged += _ => TransferChanged?.Invoke();
+            _downloadManager.DownloadProgressChanged += (_, _) => TransferChanged?.Invoke();
             if (_hooks != null) _downloadManager.DownloadSettled += _hooks.Publish;
             if (_completedDownload != null) _downloadManager.DownloadSettled += ev =>
             { if (ev.Event == "download.complete") _completedDownload(); };

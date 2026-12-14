@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace GlDrive.Downloads.ArchiveExtraction;
@@ -23,6 +23,19 @@ public class ExtractorSettings
 /// <summary>One queued archive. Bound by the extractor window and serialized by <c>extractor.state</c>.</summary>
 public class ArchiveItem : INotifyPropertyChanged
 {
+    private ArchiveCheck? _check;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CheckText => _check?.Summary ?? "—";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CheckDetail => _check?.Detail ?? "";
+    internal bool? PassedCheck => _check?.Passed;
+    internal void SetCheck(ArchiveCheck? result)
+    {
+        _check = result;
+        OnPropertyChanged(nameof(CheckText));
+        OnPropertyChanged(nameof(CheckDetail));
+    }
+
     private string _status = "Queued";
     private double _progress;
     private int _entryCount;
@@ -37,7 +50,7 @@ public class ArchiveItem : INotifyPropertyChanged
     public string Status
     {
         get => _status;
-        set { _status = value; OnPropertyChanged(); }
+        set { _status = value; SetCheck(null); OnPropertyChanged(); }
     }
 
     public double Progress

@@ -29,6 +29,7 @@ public partial class App
     private AutomationRegistry? _automation;
     public static AutomationApprovalBroker? AutomationApprovals { get; private set; }
     public static AutomationCallLedger? AutomationLedger { get; private set; }
+    internal Services.Remote.RemoteHost? Remote { get; private set; }
     private DateTimeOffset _lastApprovalNotice;
     private AppConfig? _runtimeConfig;
     private bool _ownsCrashMarker;
@@ -550,6 +551,7 @@ public partial class App
             new ApplicationAutomation(() => _trayViewModel!.AutomationUpdater),
             new MaintenanceAutomation(config, certManager, settingsApplied: QueueRuntimeSettingsRefresh),
             new InstallerAutomation());
+        _automation.PhoneExtras = new(config, _serverManager);
         AutomationApprovals = new AutomationApprovalBroker();
         AutomationApprovals.Requested += OnAutomationApprovalRequested;
         Microsoft.Win32.SystemEvents.SessionSwitch += OnAutomationSessionSwitch;
@@ -558,10 +560,22 @@ public partial class App
         { ServerName = id => config.Servers.FirstOrDefault(server => server.Id == id)?.Name };
         AutomationLedger = new AutomationCallLedger(ConfigManager.AppDataPath,
             () => config.ControlApi.Security.LedgerEnabled, () => config.ControlApi.Security.LedgerCapacity,
-            knownTool: name => name is "control.auth" or "control.http" or "control.tools" or "spread.sections" ||
+            knownTool: name => name is "control.auth" or "remote.auth" or "control.http" or "control.tools" or "spread.sections" ||
+                Services.Remote.PhoneRequests.Catalog.Any(tool => tool.Name == name) ||
                 _automation.Tools.Any(tool => tool.Name == name));
         _automation.Audit = AutomationLedger.Record;
         RefreshControlApi(config);
+        if (settingsLoaded)
+        {
+            Remote = new(new(System.IO.Path.Combine(ConfigManager.AppDataPath, "remote-access.dat")), config, _automation);
+            _serverManager.RemoteChanged += Remote.Notify;
+            AutomationApprovals.Changed += () => Remote?.Notify("approvals");
+            _serverManager.ServerStateChanged += (_, _, _) => Remote?.Notify("servers");
+            _serverManager.IrcStateChanged += (_, _, _) => Remote?.Notify("servers");
+            notificationStore.Changed += _ => Remote?.Notify("alerts");
+            if (Problems != null) Problems.Changed += () => Remote?.Notify("alerts");
+            Remote.Start();
+        }
         // Include freshly generated tokens; failed config loads cannot replace recovery evidence.
         if (settingsLoaded)
             await Task.Run(() => new ConfigSecretCopy(ConfigManager.AppDataPath).CopyAndVerify(config, (server, channel) =>
@@ -573,6 +587,7 @@ public partial class App
 
         // Init tray
         _trayViewModel = new TrayViewModel(_serverManager, config, notificationStore);
+        _trayViewModel.Alerts.Store.InboxChanged += () => Remote?.Notify("alerts");
         _opsRuntime = new GlDrive.Services.Operations.OpsJournalRuntime(Operations, _serverManager,
             _trayViewModel.AutomationUpdater, _trayViewModel.Alerts, AgentRunner);
         if (SerilogSetup.Recorder is { } flightRecorder)
@@ -819,6 +834,8 @@ public partial class App
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnAutomationSessionSwitch;
         AutomationApprovals?.Dispose();
         AutomationApprovals = null;
+        Remote?.Dispose();
+        Remote = null;
         AutomationLedger?.Dispose();
         AutomationLedger = null;
         RecordOperation("session-exit", detail: "Application exit requested.");

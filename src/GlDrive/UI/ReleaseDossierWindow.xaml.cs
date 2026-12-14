@@ -23,6 +23,11 @@ public partial class ReleaseDossierWindow : Window
         };
     }
 
+    private void Lookup_Click(object sender, RoutedEventArgs e)
+    {
+        if (Owner is DashboardWindow dashboard) dashboard.ShowReleaseLookup(ReleaseBox.Text);
+    }
+
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
         if (_operation != null || _closed) return;

@@ -1,8 +1,8 @@
 <Window x:Class="GlDrive.UI.ReleaseInfoWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Release info" Width="700" Height="500"
-        MinWidth="520" MinHeight="360"
+        Title="Release info" Width="795" Height="620"
+        MinWidth="600" MinHeight="460"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource BackgroundBrush}"
@@ -13,9 +13,18 @@
                 <TextBlock x:Name="ReleaseText" Text="&gt;&gt; RELEASE INFO" TextTrimming="CharacterEllipsis"
                            Style="{DynamicResource SectionHeaderTextStyle}"/>
             </Border>
+            <StackPanel DockPanel.Dock="Top" Margin="12,10,12,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Search TMDB" x:Name="SearchButton" Click="Search_Click"
+                            Style="{DynamicResource SecondaryButton}" Padding="12,5" Margin="8,0,0,0"/>
+                    <TextBox x:Name="Query" MaxLength="160" KeyDown="Query_KeyDown" VerticalContentAlignment="Center"
+                             AutomationProperties.Name="Movie or series title" ToolTip="Edit the title to correct a match"/>
+                </DockPanel>
+                <ComboBox x:Name="Matches" Margin="0,8,0,0" SelectionChanged="Match_Changed" Visibility="Collapsed"
+                          AutomationProperties.Name="Choose a movie or series" ToolTip="Choose a different match"/>
+                <TextBlock x:Name="StatusText" Margin="0,6,0,0" TextWrapping="Wrap" Style="{DynamicResource DimTextStyle}"/>
+            </StackPanel>
             <DockPanel DockPanel.Dock="Bottom" Margin="12,0,12,12" LastChildFill="False">
-                <TextBlock x:Name="StatusText" DockPanel.Dock="Left" VerticalAlignment="Center"
-                           Style="{DynamicResource DimTextStyle}"/>
                 <Button DockPanel.Dock="Right" Content="Close" Click="Close_Click" IsCancel="True"
                         Padding="20,6" Margin="8,0,0,0" Style="{StaticResource SecondaryButton}"/>
                 <Button DockPanel.Dock="Right" x:Name="ImdbButton" Content="IMDb" Click="Imdb_Click" Visibility="Collapsed"
@@ -32,7 +41,10 @@
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Width="160" Margin="0,0,14,0" VerticalAlignment="Top"
                         Background="{DynamicResource SurfaceBrush}" MinHeight="240">
-                    <Image x:Name="PosterImage" Stretch="Uniform" AutomationProperties.Name="Poster"/>
+                    <Grid>
+                        <TextBlock x:Name="NoPoster" Text="No poster" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{DynamicResource DimTextStyle}"/>
+                        <Image x:Name="PosterImage" Stretch="Uniform" AutomationProperties.Name="Poster" ImageFailed="PosterFailed"/>
+                    </Grid>
                 </Border>
                 <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
@@ -42,6 +54,8 @@
                         <TextBlock x:Name="OverviewText" Margin="0,8,0,0" TextWrapping="Wrap"/>
                         <TextBlock Text="RELEASE" Margin="0,14,0,2" Style="{DynamicResource DimTextStyle}"/>
                         <TextBlock x:Name="ReleaseDetailText" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="CastText" TextWrapping="Wrap" Margin="0,6,0,6" Visibility="Collapsed"/>
+                        <Button x:Name="Trailer" Content="Watch trailer ↗" Click="Trailer_Click" HorizontalAlignment="Left" Padding="12,5" Margin="0,4,0,10" Visibility="Collapsed"/>
                         <TextBlock Text="LIBRARY" Margin="0,12,0,2" Style="{DynamicResource DimTextStyle}"/>
                         <TextBlock x:Name="LibraryText" TextWrapping="Wrap"/>
                     </StackPanel>

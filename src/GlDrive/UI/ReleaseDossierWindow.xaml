@@ -6,7 +6,10 @@
         Background="{DynamicResource BackgroundBrush}" Foreground="{DynamicResource ForegroundBrush}">
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-            <TextBlock Text="Release dossier" FontSize="18" FontWeight="SemiBold"/>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="IMDb / TMDB and poster" Click="Lookup_Click" Padding="12,5" Style="{DynamicResource SecondaryButton}"/>
+                <TextBlock Text="Release dossier" FontSize="18" FontWeight="SemiBold"/>
+            </DockPanel>
             <TextBlock Text="Join existing local observations and preview current configuration gates. This view never starts a race, download, login or site search."
                        TextWrapping="Wrap" Margin="0,8,0,12" Foreground="{DynamicResource ForegroundDimBrush}"/>
             <Grid>

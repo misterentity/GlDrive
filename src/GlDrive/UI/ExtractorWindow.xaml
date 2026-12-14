@@ -41,7 +41,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Toolbar -->
-                    <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+                    <StackPanel Grid.Row="0"><WrapPanel Margin="0,0,0,8">
                         <Button Content="Add Files" Click="AddFiles_Click" Padding="14,5" Margin="0,0,4,0"
                                 Style="{DynamicResource SecondaryButton}" FontSize="12"/>
                         <Button Content="Add Folder" Click="AddFolder_Click" Padding="14,5" Margin="0,0,4,0"
@@ -67,6 +67,19 @@
                                 ToolTip="Scan folders for leftover archives after extraction"/>
                     </WrapPanel>
 
+                    <WrapPanel Margin="0,0,0,8" x:Name="BatchTools">
+                        <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox x:Name="QueueSearch" Padding="5,3" Width="145" AutomationProperties.Name="Filter archive paths"/>
+                        <ComboBox x:Name="QueueFilter" Margin="6,0" Width="115" SelectedIndex="0" AutomationProperties.Name="Filter queue">
+                            <ComboBoxItem>All</ComboBoxItem><ComboBoxItem>Queued</ComboBoxItem><ComboBoxItem>Failed</ComboBoxItem><ComboBoxItem>Done</ComboBoxItem><ComboBoxItem>Needs check</ComboBoxItem><ComboBoxItem>Readable</ComboBoxItem>
+                        </ComboBox>
+                        <Button Content="Check files" Click="CheckFiles_Click" Style="{DynamicResource SecondaryButton}" Padding="9,4" Margin="0,0,6,0" ToolTip="Check selected or visible pending archives for read access and missing parts. No checksum verification."/>
+                        <Button Content="Select readable" Click="SelectChecked_Click" Style="{DynamicResource SecondaryButton}" Padding="9,4" Margin="0,0,6,0"/>
+                        <Button Content="Extract selected" Click="ExtractSelected_Click" Style="{DynamicResource SecondaryButton}" Padding="9,4"/>
+                        <Button Content="Retry failed" Click="RetryFailed_Click" Style="{DynamicResource SecondaryButton}" Padding="9,4" Margin="6,0"/>
+                        <Button Content="Clear done" Click="ClearDone_Click" Style="{DynamicResource SecondaryButton}" Padding="9,4" ToolTip="Remove completed rows only. Keep files on disk."/>
+                    </WrapPanel>
+                    </StackPanel>
                     <!-- Archive list -->
                     <DataGrid Grid.Row="1" x:Name="ArchiveGrid"
                               AutoGenerateColumns="False" IsReadOnly="True"
@@ -90,6 +103,7 @@
                             <DataGridTextColumn Header="Type" Binding="{Binding ArchiveType}" Width="55"/>
                             <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="70"/>
                             <DataGridTextColumn Header="Files" Binding="{Binding EntryCount}" Width="45"/>
+                            <DataGridTextColumn Header="File check" Binding="{Binding CheckText}" Width="115"/>
                             <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="115">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock">
@@ -128,6 +142,7 @@
                             <DataTemplate>
                                 <StackPanel Margin="12,6,12,10">
                                     <TextBlock Text="{Binding FilePath}" TextWrapping="Wrap" Foreground="{DynamicResource ForegroundDimBrush}"/>
+                                    <TextBlock Text="{Binding CheckDetail}" TextWrapping="Wrap" Foreground="{DynamicResource ForegroundDimBrush}"/>
                                     <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                Foreground="{DynamicResource WarnBrush}"/>
                                 </StackPanel>
@@ -241,7 +256,7 @@
 
                             <!-- Row 2: Options -->
                             <WrapPanel Grid.Row="2" Grid.Column="0" VerticalAlignment="Center">
-                                <CheckBox x:Name="ChkDeleteAfter" Content="Delete archives after extraction" Margin="0,4,14,4"
+                                <CheckBox x:Name="ChkDeleteAfter" Content="Verify output and delete archives after extraction" Margin="0,4,14,4"
                                           Foreground="{DynamicResource ForegroundBrush}" FontSize="12"
                                           Checked="Settings_Changed" Unchecked="Settings_Changed"/>
                                 <CheckBox x:Name="ChkRecursive" Content="Scan subfolders" Margin="0,0,14,0"

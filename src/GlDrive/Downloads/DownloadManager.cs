@@ -16,6 +16,44 @@ public class DownloadManager : IDisposable
     private readonly List<DownloadItem> _pendingQueue = new();
     private readonly SemaphoreSlim _queueSignal = new(0);
     private readonly object _queueLock = new();
+
+    internal object[] PendingOrder()
+    {
+        lock (_queueLock)
+            return _pendingQueue.Select(x => (object)new { x.Id, x.ReleaseName, x.NotBeforeUtc, x.TotalBytes, x.DownloadedBytes, x.QueuedAt, x.RetryCount, x.SourceCompletionPending }).ToArray();
+    }
+
+    internal bool ScheduleStart(string id,DateTime? when)
+    {
+        lock (_queueLock)
+        {
+            var item = _pendingQueue.FirstOrDefault(x => x.Id == id && x.Status == DownloadStatus.Queued);
+            if (item == null) return false;
+            var old = item.NotBeforeUtc;
+            item.NotBeforeUtc = when;
+            if (_store.TrySave()) return true;
+            item.NotBeforeUtc = old;
+            return false;
+        }
+    }
+
+    internal static int NextDue(List<DownloadItem> items, DateTime now)
+        => items.FindIndex(x => x.NotBeforeUtc is not { } time || time <= now || x.Status != DownloadStatus.Queued);
+
+    internal bool ApplyOrder(string[] expected, string[] order)
+    {
+        lock (_queueLock) return TryReorder(_pendingQueue, expected, order);
+    }
+
+    internal static bool TryReorder(List<DownloadItem> queue, string[] expected, string[] order)
+    {
+        if (expected.Length != queue.Count || order.Length != queue.Count ||
+            !queue.Select(item => item.Id).SequenceEqual(expected) ||
+            order.Distinct().Count() != order.Length || !order.ToHashSet().SetEquals(expected)) return false;
+        var items = queue.ToDictionary(item => item.Id);
+        for (int index = 0; index < order.Length; index++) queue[index] = items[order[index]];
+        return true;
+    }
     private readonly LiveConcurrencyGate _concurrency;
     private CancellationTokenSource? _cts;
     private Task? _processorTask;
@@ -442,8 +480,18 @@ public class DownloadManager : IDisposable
                 lock (_queueLock)
                 {
                     if (_pendingQueue.Count == 0) continue;
-                    item = _pendingQueue[0];
-                    _pendingQueue.RemoveAt(0);
+                    int due = NextDue(_pendingQueue,DateTime.UtcNow);
+                    item = due < 0 ? null : _pendingQueue[due];
+                    if (due >= 0) _pendingQueue.RemoveAt(due);
+                    else foreach (var deferred in _pendingQueue)
+                        deferred.RuntimeWait = new("item-schedule","Scheduled start",deferred.NotBeforeUtc);
+                }
+                if (item == null)
+                {
+                    // Preserve the queue permit. Recheck promptly if a new item arrives.
+                    _queueSignal.Release();
+                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                    continue;
                 }
 
                 // Skip if no longer queued (cancelled, etc.)
@@ -562,6 +610,12 @@ public class DownloadManager : IDisposable
             }
             _activeCts[item.Id] = itemCts;
             _activeItems[item.Id] = item;
+            if (item.ExtractionCheckpoint == null)
+            {
+                item.TransferFinishedUtc = item.VerificationFinishedUtc = null;
+                item.ExtractionStartedUtc = item.ExtractionFinishedUtc = null;
+            }
+            item.NotBeforeUtc = null;
             item.Status = DownloadStatus.Downloading;
             item.RuntimeWait = null;
             item.ErrorMessage = null;
@@ -853,6 +907,7 @@ public class DownloadManager : IDisposable
                 EmitTransferMeasured(Interlocked.Read(ref transferredBytes), transferTime);
             }
 
+            item.TransferFinishedUtc = DateTime.UtcNow;
             // Network phase done — hand the concurrency slot back so other downloads
             // can start while THIS item runs CPU-bound SFV verify + extraction.
             ReleaseSlot();
@@ -916,6 +971,7 @@ public class DownloadManager : IDisposable
                     FailVerification(item, "SFV repair verification no longer covers every previously bad file; extraction remains held", itemCts.Token);
                     return;
                 }
+                item.VerificationFinishedUtc = DateTime.UtcNow;
                 SfvRepair.Verified(item, _store.TrySave);
                 if (_config.VerifySfv && plan.Files.Any(IsManifest))
                     Log.Information("SFV verification passed for {Release}", item.ReleaseName);
@@ -1248,6 +1304,7 @@ public class DownloadManager : IDisposable
             lock (_activeCts)
             {
                 ct.ThrowIfCancellationRequested();
+                item.ExtractionStartedUtc = DateTime.UtcNow;
                 item.Status = DownloadStatus.Extracting;
                 item.ExtractionCheckpoint = checkpoint = checkpoint.Transition();
             }
@@ -1259,6 +1316,11 @@ public class DownloadManager : IDisposable
                 if (!checkpoint.IsCurrent(item, _config.VerifySfv, _config.SkipIncompleteReleases))
                     throw new IOException("Extraction inputs changed after verification");
                 var directory = checkpoint.Directories[0];
+                var verify=_config.DeleteArchivesAfterExtract;
+                var inputs=new Dictionary<string,ArchiveExtraction.VerifiedArchive>(StringComparer.OrdinalIgnoreCase);
+                if(verify)
+                    foreach(var path in Directory.EnumerateFiles(directory,"*.rar").Where(ArchiveExtraction.ArchiveVolumes.IsFirstVolume))
+                        inputs[Path.GetFullPath(path)]=new ArchiveExtraction.VerifiedArchive(path,ct);
                 var extraction = await Unpacker.ExtractDirectoryAsync(directory, ct, disk);
                 Log.Information("Extraction result for {Release}: extracted={Extracted}, deleteEnabled={Delete}",
                     item.ReleaseName, extraction.Extracted, _config.DeleteArchivesAfterExtract);
@@ -1268,7 +1330,7 @@ public class DownloadManager : IDisposable
                     {
                         if (!DownloadExtractionCheckpoint.SafePath(item.LocalPath, firstVolume))
                             throw new IOException("Archive cleanup path is outside the extraction root");
-                        if (!ArchiveExtractor.DeleteArchiveSet(firstVolume))
+                        if (!inputs.TryGetValue(Path.GetFullPath(firstVolume),out var archive) || !await Task.Run(()=>archive.Cleanup(directory,"",ct),ct))
                             Log.Warning("Extraction succeeded but source cleanup was incomplete for {Release}", item.ReleaseName);
                     }
                 }
@@ -1361,6 +1423,7 @@ public class DownloadManager : IDisposable
             ct.ThrowIfCancellationRequested();
             if (item.Status == DownloadStatus.Cancelled)
                 throw new OperationCanceledException(ct);
+            if (item.ExtractionStartedUtc.HasValue) item.ExtractionFinishedUtc = DateTime.UtcNow;
             item.Status = DownloadStatus.Completed;
             item.ErrorMessage = null;
             item.StatusDetail = null;

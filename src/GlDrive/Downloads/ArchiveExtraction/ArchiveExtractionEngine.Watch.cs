@@ -414,6 +414,7 @@ internal sealed partial class ArchiveExtractionEngine
             }
             item.Status = "Extracting";
             item.Progress = 0;
+            var verified=await Task.Run(()=>new VerifiedArchive(item.FilePath,_lifetimeCts.Token),_lifetimeCts.Token);
             await _unpacker.ExtractArchiveAsync(item.FilePath, outputDir, password, overwriteIdx, ItemProgress(item), _lifetimeCts.Token);
             item.Status = "Done";
             item.Progress = 100;
@@ -426,8 +427,8 @@ internal sealed partial class ArchiveExtractionEngine
                 // source cleanup also retries transient file-in-use failures.
                 await Task.Delay(500, _lifetimeCts.Token);
                 Log.Information("Extractor: deleting source archive set for {File}", item.FileName);
-                if (!await Task.Run(() => DeleteSourceFiles(item.FilePath), _lifetimeCts.Token))
-                    item.ErrorMessage = "Extracted, but source cleanup was incomplete";
+                if (!await Task.Run(() => verified.Cleanup(outputDir,password,_lifetimeCts.Token), _lifetimeCts.Token))
+                    item.ErrorMessage = "Extracted. Output verification or safe removal failed. Check remaining source files.";
             }
             lock (_watchLock) _watchRetryCounts.Remove(item.FilePath);
         }

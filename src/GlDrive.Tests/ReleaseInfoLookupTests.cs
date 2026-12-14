@@ -6,6 +6,30 @@ namespace GlDrive.Tests;
 
 public sealed class ReleaseInfoLookupTests
 {
+    [Fact]
+    public void LookupLinksEscapeTitlesAndValidateImdbIds()
+    {
+        Assert.Equal("https://www.imdb.com/find/?q=A%20%26%20B%23",ReleaseInfoLookup.SearchUrl(" A & B# ",true));
+        Assert.Equal("https://www.themoviedb.org/search?query=Aliens",ReleaseInfoLookup.SearchUrl("Aliens",false));
+        Assert.Null(ReleaseInfoLookup.ValidImdb("tt1234567/../"));
+        Assert.Null(ReleaseInfoLookup.ValidImdb("tt123456x"));
+        Assert.Equal("tt12345678", ReleaseInfoLookup.ValidImdb("tt12345678"));
+    }
+
+    [Fact]
+    public void BatchChecksRequireReviewedPathsAndKeepASecondEdition()
+    {
+        var a=new UI.CleanupItem { FolderPath="A",ComparePath="b",ArchiveCount=1,Revision=new string('1',64),Picked=true };
+        var b=new UI.CleanupItem { FolderPath="B",ArchiveCount=1,Revision=new string('2',64),Picked=true };
+        Assert.True(a.Picked && b.Picked);
+        Assert.True(UI.CleanupItem.HasConflict([a,b]));
+        Assert.True(b.ConflictsWith(a));
+        Assert.False(UI.CleanupItem.HasConflict([a]));
+        Assert.False(new UI.CleanupItem { ProtectedTitle=true,ArchiveCount=1,Revision=new string('3',64),Picked=true }.Picked);
+        Assert.False(new UI.CleanupItem { ArchiveCount=1,Picked=true }.Picked);
+        Assert.DoesNotContain("Picked",System.Text.Json.JsonSerializer.Serialize(a));
+    }
+
     private static TmdbSearchResult R(int id, string type, string title, string? date = null) =>
         new() { Id = id, MediaType = type, Title = type == "movie" ? title : "", Name = type == "tv" ? title : "",
             ReleaseDate = type == "movie" ? date : null, FirstAirDate = type == "tv" ? date : null };

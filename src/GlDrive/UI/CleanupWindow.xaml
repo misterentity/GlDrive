@@ -1,7 +1,7 @@
 <Window x:Class="GlDrive.UI.CleanupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Folder Cleaner" Width="800" Height="600"
+        Title="Folder Cleaner" Width="980" Height="680"
         MinWidth="700" MinHeight="500"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="{DynamicResource BackgroundBrush}"
@@ -11,8 +11,8 @@
         <DockPanel>
             <Border DockPanel.Dock="Top" Style="{DynamicResource HudPanelHeaderStyle}">
                 <StackPanel>
-                    <TextBlock Text="Clean up archives" Style="{DynamicResource SectionHeaderTextStyle}"/>
-                    <TextBlock Text="Find archive files beside extracted media and reclaim disk space." Margin="0,6,0,0"
+                    <TextBlock Text="Folder cleanup" Style="{DynamicResource SectionHeaderTextStyle}"/>
+                    <TextBlock Text="Select a location and scan. Review the path and retained copy before deleting. Age uses the last modified date, not watch history." Margin="0,6,0,0"
                                Foreground="{DynamicResource ForegroundDimBrush}" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
@@ -30,7 +30,9 @@
                     </Grid.RowDefinitions>
 
         <!-- Header -->
-        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+        <StackPanel Grid.Row="0">
+        <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Storage &amp; recovery" Click="StorageClick" Padding="9,4" Margin="6,0,0,0"/>
             <Button x:Name="ScanButton" DockPanel.Dock="Right" Content="Scan" Click="Scan_Click"
                     Padding="16,5" Style="{DynamicResource PrimaryButton}" FontSize="12"/>
             <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="Browse…" Click="Browse_Click"
@@ -38,13 +40,44 @@
                     Padding="8,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" FontSize="12"/>
             <TextBlock Text="Folder:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12"
                        Foreground="{DynamicResource ForegroundDimBrush}"/>
-            <TextBox x:Name="ScanPath" FontSize="12" Padding="4,4"
+            <ComboBox x:Name="ScanPath" IsEditable="True" IsTextSearchEnabled="False" FontSize="12" Padding="4,4"
                      AutomationProperties.Name="Folder to scan"
                      Background="{DynamicResource SurfaceBrush}"
                      Foreground="{DynamicResource ForegroundBrush}"
                      BorderBrush="{DynamicResource BorderBrush}"/>
         </DockPanel>
 
+        <WrapPanel x:Name="Filters" Margin="0,0,0,8">
+            <ComboBox x:Name="Category" Width="193" SelectedIndex="6" AutomationProperties.Name="Cleanup category">
+                <ComboBoxItem>Archives beside media</ComboBoxItem><ComboBoxItem>Empty subfolders</ComboBoxItem><ComboBoxItem>Thumbnail caches</ComboBoxItem>
+                <ComboBoxItem>Largest media</ComboBoxItem><ComboBoxItem>Duplicate files</ComboBoxItem><ComboBoxItem>Lower resolution (view)</ComboBoxItem>
+                <ComboBoxItem>Suggested cleanup</ComboBoxItem><ComboBoxItem>Old media (30+ days)</ComboBoxItem><ComboBoxItem>Sample clips</ComboBoxItem><ComboBoxItem>Other editions</ComboBoxItem>
+            </ComboBox>
+            <ComboBox x:Name="Age" Width="140" Margin="8,0,0,0" SelectedIndex="0" AutomationProperties.Name="Newest item age">
+                <ComboBoxItem>Any age</ComboBoxItem><ComboBoxItem>At least 1 day</ComboBoxItem><ComboBoxItem>At least 7 days</ComboBoxItem><ComboBoxItem>At least 30 days</ComboBoxItem>
+                <ComboBoxItem>At least 90 days</ComboBoxItem><ComboBoxItem>At least 180 days</ComboBoxItem><ComboBoxItem>At least 365 days</ComboBoxItem>
+            </ComboBox>
+            <ComboBox x:Name="Minimum" Width="135" Margin="8,0" SelectedIndex="0" AutomationProperties.Name="Minimum size">
+                <ComboBoxItem>Any size</ComboBoxItem><ComboBoxItem>100 MiB or more</ComboBoxItem><ComboBoxItem>1 GiB or more</ComboBoxItem><ComboBoxItem>5 GiB or more</ComboBoxItem>
+            </ComboBox>
+            <TextBlock Text="Filter" VerticalAlignment="Center" Margin="6,0"/>
+            <TextBox x:Name="Search" Width="170" AutomationProperties.Name="Filter paths and files" Padding="5,3"/>
+        </WrapPanel>
+            <WrapPanel x:Name="SavedTools" Margin="0,0,0,8">
+                <TextBlock Text="Saved scans" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox x:Name="SavedScans" Width="180" DisplayMemberPath="Name" DropDownOpened="SavedScans_Opened" AutomationProperties.Name="Saved cleanup scans"/>
+                <Button Content="Run scan" Click="RunSaved_Click" Padding="10,4" Margin="6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Run a fresh scan without selecting any items"/>
+                <Button Content="Forget…" Click="Forget_Click" Padding="10,4" Style="{DynamicResource SecondaryButton}"/>
+                <TextBox x:Name="ScanName" Width="135" Padding="6,3" MaxLength="60" AutomationProperties.Name="New scan name" ToolTip="Name for this folder and filters" Margin="12,0,6,0"/>
+                <Button x:Name="SaveScan" Content="Save filters" Click="SaveScan_Click" Style="{DynamicResource SecondaryButton}" Padding="10,4"/>
+            </WrapPanel>
+            <WrapPanel x:Name="Protection" Margin="0,0,0,8">
+                <TextBlock Text="Protected titles" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox x:Name="ProtectedNames" Width="235" IsEditable="True" IsTextSearchEnabled="False" AutomationProperties.Name="Select or type a protected title"/>
+                <Button Content="Protect" Click="Protect_Click" Style="{DynamicResource SecondaryButton}" Margin="8,0" Padding="10,4"/>
+                <Button Content="Unprotect…" Click="Unprotect_Click" Style="{DynamicResource SecondaryButton}" Padding="10,4"/>
+            </WrapPanel>
+        </StackPanel>
         <!-- Results grid -->
         <DataGrid Grid.Row="1" x:Name="ResultsGrid"
                   AutoGenerateColumns="False" IsReadOnly="True"
@@ -56,6 +89,16 @@
                   RowBackground="{DynamicResource SurfaceBrush}"
                   AlternatingRowBackground="{DynamicResource SurfaceLightBrush}">
             <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Pick" Width="48" SortMemberPath="Picked">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center" Padding="4"
+                                      IsChecked="{Binding Picked, Mode=OneWay}" IsEnabled="{Binding Eligible}"
+                                      Click="Pick_Click" AutomationProperties.Name="{Binding FolderName}"
+                                      ToolTip="Check to add to the review. Highlighting a row only shows details."/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Folder" Binding="{Binding FolderName}" Width="*" MinWidth="160">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock">
@@ -65,10 +108,19 @@
                         </Style>
                     </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>
-                <DataGridTextColumn Header="Archives" Binding="{Binding ArchiveCount}" Width="80"/>
-                <DataGridTextColumn Header="Reclaimable" Binding="{Binding SizeText}" Width="105"/>
+                <DataGridTextColumn Header="Items" Binding="{Binding ArchiveCount}" Width="80"/>
+                <DataGridTextColumn Header="Size" SortMemberPath="ArchiveSize" Binding="{Binding DisplaySize}" Width="105"/>
                 <DataGridTextColumn Header="Media files" Binding="{Binding MediaCount}" Width="90"/>
-                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="90">
+                <DataGridTextColumn Header="Newest (UTC)" Binding="{Binding NewestUtc, StringFormat=yyyy-MM-dd, TargetNullValue=—}" Width="110"/>
+                <DataGridTextColumn Header="Why suggested" Binding="{Binding Reason}" Width="200" Visibility="Collapsed">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextWrapping" Value="Wrap"/>
+                            <Setter Property="ToolTip" Value="{Binding Details}"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="125">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock">
                             <Setter Property="Padding" Value="4,2"/>
@@ -87,15 +139,16 @@
             </DataGrid.Columns>
             <DataGrid.RowDetailsTemplate>
                 <DataTemplate>
-                    <TextBlock Text="{Binding FolderPath}" TextWrapping="Wrap" Margin="12,6,12,10"
-                               Foreground="{DynamicResource ForegroundDimBrush}"/>
+                    <ScrollViewer MaxHeight="125" VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="12,6,12,10" Foreground="{DynamicResource ForegroundDimBrush}"/>
+                    </ScrollViewer>
                 </DataTemplate>
             </DataGrid.RowDetailsTemplate>
         </DataGrid>
 
         <!-- Scan hint -->
         <TextBlock Grid.Row="1" x:Name="ScanHint"
-                   Text="Choose a folder, then scan for leftover archives.&#10;Only folders containing both archives and media are listed."
+                   Text="Choose a folder and scan for duplicate candidates, old media, large files and samples."
                    TextAlignment="Center" TextWrapping="Wrap" Margin="24"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    FontSize="14" Foreground="{DynamicResource ForegroundDimBrush}"
@@ -108,17 +161,19 @@
 
         <!-- Buttons -->
         <DockPanel Grid.Row="3" Margin="0,12,0,0">
-          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-            <Button x:Name="CleanSelectedButton" Content="Delete selected" Click="CleanSelected_Click"
-                    ToolTip="Delete archives from the selected folders; media files are kept"
+          <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="BestVersions" Content="Keep best version" Click="CleanSelected_Click" Margin="0,0,6,0" Padding="10,5" Style="{DynamicResource PrimaryButton}" ToolTip="Review only matched editions in the filtered list. Clear checks first. No deletion until you confirm."/>
+            <Button x:Name="CheckShown" Content="Add shown" Click="AddShown_Click" Margin="0,0,6,0" Padding="10,5" Style="{DynamicResource SecondaryButton}" ToolTip="Check matching files up to the batch limit. Review before deleting."/>
+            <Button x:Name="CheckRange" Content="Add highlighted" Click="AddRange_Click" Margin="0,0,6,0" Padding="10,5" Style="{DynamicResource SecondaryButton}" ToolTip="Highlight a range with Shift or Ctrl, then add it to this batch."/>
+            <Button x:Name="ClearPicks" Content="Clear" Click="ClearPicks_Click" Margin="0,0,6,0" Padding="10,5" Style="{DynamicResource SecondaryButton}"/>
+            <Button x:Name="CleanSelectedButton" Content="Review checked" Click="CleanSelected_Click"
+                    ToolTip="Review the selected items before removal"
                     Padding="16,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}"
                     FontSize="12" IsEnabled="False"/>
-            <Button x:Name="CleanAllButton" Content="Delete all archives" Click="CleanAll_Click"
-                    Padding="16,5" Style="{DynamicResource DangerButtonStyle}"
+            <Button x:Name="CleanAllButton" Content="Select visible" Click="CleanAll_Click"
+                    Padding="16,5" Style="{DynamicResource SecondaryButton}"
                     FontSize="12" FontWeight="SemiBold" IsEnabled="False"/>
-          </StackPanel>
-          <TextBlock Text="Media files are kept." TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center"
-                     Foreground="{DynamicResource ForegroundDimBrush}"/>
+          </WrapPanel>
         </DockPanel>
                 </Grid>
             </Grid>

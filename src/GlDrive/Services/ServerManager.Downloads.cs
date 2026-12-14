@@ -34,6 +34,8 @@ public partial class ServerManager
             var source = new TorrentDownloadSource(_config);
             var manager = new DownloadManager(store, source, _config.Downloads,
                 MountService.SharedDownloadDiskReservation);
+            manager.DownloadStatusChanged += _ => RemoteChanged?.Invoke("downloads");
+            manager.DownloadProgressChanged += (_, _) => RemoteChanged?.Invoke("downloads");
             manager.DownloadSettled += Hooks.Publish;
             manager.DownloadSettled += ev => { if (ev.Event == "download.complete") CompletedDownloadObserved(); };
             _torrentDownloadSource = source;
@@ -42,6 +44,8 @@ public partial class ServerManager
             CompletedDownloadObserved();
         }
     }
+
+    private void WishlistChanged() => RemoteChanged?.Invoke("wishlist");
 
     public IReadOnlyList<(string Id, string Name, DownloadManager Manager)> GetDownloadQueues()
     {

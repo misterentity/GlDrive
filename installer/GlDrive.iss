@@ -4,6 +4,12 @@
 #endif
 #define MyAppPublisher "GlDrive"
 #define MyAppExeName "GlDrive.exe"
+#ifndef TailscaleMsi
+  #error Build with installer\build.ps1 to verify the bundled Tailscale package.
+#endif
+#ifndef TailscaleHash
+  #error Missing Tailscale checksum.
+#endif
 #define MyAppDescription "Mount a glftpd FTPS server as a Windows drive letter"
 
 [Setup]
@@ -32,6 +38,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "autostart"; Description: "Start GlDrive automatically when Windows starts"; GroupDescription: "Startup:"
+Name: "tailscale"; Description: "Install Tailscale for private access away from home (requires sign-in on PC and phone)"; GroupDescription: "GlDrive Remote"; Flags: unchecked checkedonce; Check: not IsTailscaleInstalled
 
 [Dirs]
 ; The SYSTEM update task cannot resolve the interactive user's %AppData%, so the hand-off
@@ -46,6 +53,8 @@ Name: "{commonappdata}\GlDrive"
 Name: "{commonappdata}\GlDrive\handoff"; Permissions: users-modify
 
 [Files]
+; First in the solid archive so PrepareToInstall can extract it without unpacking the app.
+Source: "deps\{#TailscaleMsi}"; Flags: dontcopy
 ; Published app files (self-contained)
 Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -86,6 +95,38 @@ Filename: "schtasks.exe"; Parameters: "/delete /f /tn ""GlDrive Update Cleanup""
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+function IsTailscaleInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\Tailscale') or
+    FileExists(ExpandConstant('{pf64}\Tailscale\tailscale.exe'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Msi: String;
+  ExitCode: Integer;
+begin
+  Result := '';
+  if not WizardIsTaskSelected('tailscale') or IsTailscaleInstalled then Exit;
+  ExtractTemporaryFile('{#TailscaleMsi}');
+  Msi := ExpandConstant('{tmp}\{#TailscaleMsi}');
+  if CompareText(GetSHA256OfFile(Msi), '{#TailscaleHash}') <> 0 then
+  begin
+    Result := 'Tailscale package verification failed. Obtain a fresh GlDrive installer.';
+    Exit;
+  end;
+  if not Exec(ExpandConstant('{sys}\msiexec.exe'), '/i "' + Msi + '" /qn /norestart',
+      '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+  begin
+    Result := 'Could not start Windows Installer for Tailscale. ' + SysErrorMessage(ExitCode);
+    Exit;
+  end;
+  Log(Format('Tailscale MSI returned %d', [ExitCode]));
+  if (ExitCode = 3010) or (ExitCode = 1641) then NeedsRestart := True
+  else if ExitCode <> 0 then
+    Result := Format('Tailscale setup failed (Windows Installer error %d). Retry or go back and deselect Tailscale.', [ExitCode]);
+end;
+
 function IsWinFspInstalled: Boolean;
 var
   DllPath: String;

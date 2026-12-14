@@ -128,7 +128,9 @@ or add ISCC.exe to your PATH.
     }
 
     Write-Host "`n=== Building installer with Inno Setup ===" -ForegroundColor Cyan
-    & $Iscc /DMyAppVersion=$Version $IssPath
+    . (Join-Path $InstallerDir 'TailscalePackage.ps1')
+    $tail = Get-GlDriveTailscalePackage -Directory (Join-Path $InstallerDir 'deps')
+    & $Iscc /DMyAppVersion=$Version "/DTailscaleMsi=$($tail.Name)" "/DTailscaleHash=$($tail.SHA256)" $IssPath
 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Inno Setup compilation failed with exit code $LASTEXITCODE"

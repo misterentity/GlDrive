@@ -523,6 +523,15 @@
                     <ui:McpSettingsPanel DataContext="{Binding Mcp}"/>
                 </DockPanel>
             </TabItem>
+            <TabItem Tag="Remote">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="09" Width="28" Style="{DynamicResource MicroTextStyle}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Remote"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <ui:RemotePanel/>
+            </TabItem>
                     </TabControl>
                 </Grid>
 

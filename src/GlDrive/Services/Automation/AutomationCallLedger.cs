@@ -20,7 +20,7 @@ public sealed class AutomationCallLedger : IDisposable, IAsyncDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly UTF8Encoding Utf8 = new(false);
-    private static readonly HashSet<string> Outcomes = ["accepted", "completed", "failed", "denied", "cancelled"];
+    private static readonly HashSet<string> Outcomes = ["accepted", "completed", "failed", "denied", "cancelled", "phone-approved"];
     private static readonly HashSet<string> Markers = ["[string]", "[number]", "[boolean]", "[null]", "[omitted]", "[not supplied]"];
     private readonly string _directory;
     private readonly Func<bool> _enabled;

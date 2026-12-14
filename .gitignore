@@ -6,6 +6,7 @@ obj/
 
 # Installer build artifacts
 installer/publish/
+installer/deps/tailscale-setup-*-amd64.msi
 installer/output/
 /GlDrive-v*-win-x64.zip
 /GlDriveSetup-v*.exe

@@ -22,7 +22,7 @@ public sealed record ReleaseInfo(
     string? EpisodeOverview = null)
 {
     public string? TmdbUrl => TmdbId is { } id ? $"https://www.themoviedb.org/{(IsTv ? "tv" : "movie")}/{id}" : null;
-    public string? ImdbUrl => string.IsNullOrWhiteSpace(ImdbId) ? null : $"https://www.imdb.com/title/{ImdbId}/";
+    public string? ImdbUrl => ReleaseInfoLookup.ValidImdb(ImdbId) is { } id ? $"https://www.imdb.com/title/{id}/" : null;
 }
 
 /// <summary>
@@ -31,9 +31,18 @@ public sealed record ReleaseInfo(
 /// </summary>
 public static class ReleaseInfoLookup
 {
-    public static async Task<ReleaseInfo> LookupAsync(string release, TmdbClient tmdb, CancellationToken ct)
+    internal static string? ValidImdb(string? value) =>
+        value is { Length: >= 9 and <= 14 } && value.StartsWith("tt",StringComparison.Ordinal)
+        && value.AsSpan(2).IndexOfAnyExceptInRange('0','9') < 0 ? value : null;
+
+    internal static string SearchUrl(string title, bool imdb) =>
+        (imdb ? "https://www.imdb.com/find/?q=" : "https://www.themoviedb.org/search?query=") + Uri.EscapeDataString(title.Trim());
+
+    public static async Task<ReleaseInfo> LookupAsync(string release, TmdbClient tmdb, CancellationToken ct,
+        string? search = null, Action<TmdbSearchResult[],TmdbSearchResult>? choices = null)
     {
         var parsed = SceneNameParser.Parse(release);
+        if (!string.IsNullOrWhiteSpace(search)) parsed = parsed with { Title = search.Trim() };
         var isTv = parsed.Season.HasValue || parsed.Episode.HasValue || parsed.IsSeasonPack
                    || SceneNameParser.TryEpisodeDate(release, out _);
         if (!tmdb.HasApiKey) return new(release, parsed, isTv, "no-key");
@@ -42,12 +51,21 @@ public static class ReleaseInfoLookup
         TmdbSearchResult? match = null;
         foreach (var query in SearchQueries(parsed.Title))
         {
-            match = PickMatch(await tmdb.SearchMulti(query, ct), parsed with { Title = query }, isTv);
+            var options = (await tmdb.SearchMulti(query, ct)).Where(x=>x.Id>0).ToArray();
+            match = PickMatch(options, parsed with { Title = query }, isTv);
+            if (choices != null && match == null && options.Length > 0) match = options[0];
+            if (match != null) choices?.Invoke(options,match);
             ct.ThrowIfCancellationRequested();
             if (match != null) break;
         }
         if (match == null) return new(release, parsed, isTv, "not-found");
-        isTv = match.MediaType == "tv";
+        return await DetailsAsync(release,parsed,match,tmdb,ct);
+    }
+
+    internal static async Task<ReleaseInfo> DetailsAsync(string release, ParsedRelease parsed, TmdbSearchResult match,
+        TmdbClient tmdb, CancellationToken ct)
+    {
+        var isTv = match.MediaType == "tv";
 
         if (!isTv)
         {
@@ -67,7 +85,8 @@ public static class ReleaseInfoLookup
             Blank(show?.Name) ?? match.DisplayTitle, match.YearParsed,
             Blank(show?.Overview) ?? Blank(match.Overview), Rating(show?.VoteAverage ?? match.VoteAverage),
             show?.Genres is { Length: > 0 } g ? string.Join(", ", g.Select(x => x.Name)) : null, null,
-            match.PosterUrl, null, Blank(show?.Status),
+            show?.PosterPath is { Length: > 0 } poster ? $"https://image.tmdb.org/t/p/w342{poster}" : match.PosterUrl,
+            ValidImdb(show?.ExternalIds?.ImdbId), Blank(show?.Status),
             Blank(episode?.Name), Blank(episode?.AirDate), Blank(episode?.Overview));
     }
 
@@ -102,7 +121,7 @@ public static class ReleaseInfoLookup
     }
 
     /// <summary>Where the release's movie or episode already is: Plex, disk, both, or unknown.</summary>
-    public static string LibraryStatus(LibraryIndexSnapshot index, ReleaseInfo info)
+    public static string LibraryStatus(LibraryIndexSnapshot index, ReleaseInfo info,bool compare=false)
     {
         if (index.RefreshedAtUtc == DateTime.MinValue) return "Library not indexed yet (refresh it from Collection gaps).";
         var title = info.Title ?? info.Parsed.Title;
@@ -124,7 +143,10 @@ public static class ReleaseInfoLookup
         var disk = matches.Any(e => e.VerifiedOnDisk);
         var best = (QualityProfile)matches.Max(e => (int)e.Identity.Quality);
         var where = plex && disk ? "in Plex and on disk" : plex ? "in Plex" : "on disk";
-        return $"{what} is already {where}{(best == QualityProfile.Any ? "" : $" ({QualityLabel(best)})")}.";
+        var suffix=compare && best!=QualityProfile.Any && info.Parsed.Quality!=QualityProfile.Any &&
+            (!info.IsTv || info.Parsed.Episode!=null) ? (best>info.Parsed.Quality ? " A higher-resolution copy is indexed." :
+            best<info.Parsed.Quality ? " This release has higher resolution." : " Same resolution.") : "";
+        return $"{what} is already {where}{(best == QualityProfile.Any ? "" : $" ({QualityLabel(best)})")}."+suffix;
     }
 
     public static string QualityLabel(QualityProfile quality) => quality switch

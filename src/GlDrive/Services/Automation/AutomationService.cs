@@ -114,7 +114,7 @@ public sealed partial class AutomationService : IAutomationModule, IAutomationTa
         var pool = live?.Pool;
         return new
         {
-            server.Id, server.Name, server.Enabled,
+            server.Id, server.Name, server.Enabled, server.FtpEnabled,
             host = server.Connection.Host, port = server.Connection.Port,
             driveLetter = server.Mount.DriveLetter,
             state = live?.CurrentState.ToString() ?? MountState.Unmounted.ToString(),

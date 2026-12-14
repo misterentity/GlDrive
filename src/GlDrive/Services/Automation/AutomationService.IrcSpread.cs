@@ -31,8 +31,8 @@ public sealed partial class AutomationService
                 channels = irc.GetChannelSnapshot(),
                 announceHealth = _servers.AnnounceHealth(id),
                 announceHealthPersistenceHealthy = _servers.AnnounceHealthPersistenceHealthy,
-                targets = irc.GetScrollbackTargets()
-                , unread = irc.GetUnread().Sum(e => (long)e.Messages), highlights = irc.GetUnread().Sum(e => (long)e.Highlights), localSearchAvailable = true
+                targets = irc.GetScrollbackTargets(), unreadTargets = irc.GetUnread(),
+                unread = irc.GetUnread().Sum(e => (long)e.Messages), highlights = irc.GetUnread().Sum(e => (long)e.Highlights), localSearchAvailable = true
             };
         if (op == "irc.history")
             return irc.GetScrollback(Target(a)).TakeLast(Integer(a, "limit", 200, 1, 2000)).ToArray();

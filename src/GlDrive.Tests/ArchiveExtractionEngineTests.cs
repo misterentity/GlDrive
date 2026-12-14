@@ -123,6 +123,50 @@ public sealed class ArchiveExtractionEngineTests : IDisposable
     // ── Extraction and fallback selection ──
 
     [Fact]
+    public async Task Batch_extracts_only_selected_to_once_only_folder_and_resets_stale_errors()
+    {
+        var a = Zip("first.zip", ("first.txt","hello"));
+        var b = Zip("second.zip", ("second.txt","later"));
+        var dest = Directory.CreateDirectory(Path.Combine(_root,"once")).FullName;
+        using var engine = Engine(new FakeExternalTool(_ => true));
+        engine.AddPaths([a,b]);
+        engine.DeleteAfterExtract = true;
+        engine.Archives[0].Status = "Error";
+        engine.Archives[0].ErrorMessage = "old error";
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>engine.ExtractAllAsync(new HashSet<string>{a,"unknown"}));
+        await engine.ExtractAllAsync(new HashSet<string>{a},keepSources:true,conflict:1,destination:dest);
+        Assert.True(File.Exists(a));
+        Assert.True(File.Exists(Path.Combine(dest,"first.txt")));
+        Assert.False(File.Exists(Path.Combine(dest,"second.txt")));
+        Assert.Equal("Done",engine.Archives[0].Status);
+        Assert.Null(engine.Archives[0].ErrorMessage);
+        Assert.Equal("Queued",engine.Archives[1].Status);
+        Assert.True(engine.DeleteAfterExtract);
+        Assert.Equal(0,engine.OverwriteMode);
+        Assert.Empty(engine.CustomOutputPath);
+    }
+
+    [Fact]
+    public void Readability_check_catches_gaps_sidecar_entries_and_locks_without_starting_extraction()
+    {
+        var first = Path.Combine(_root,"sample.part01.rar");
+        File.WriteAllText(first,"first");
+        File.WriteAllText(Path.Combine(_root,"sample.part03.rar"),"third");
+        ArchiveCheck Check() => Assert.Single(ArchiveCheck.Inspect([first],default));
+        Assert.Equal("1 missing", Check().Summary);
+        File.WriteAllText(Path.Combine(_root,"sample.part02.rar"),"second");
+        Assert.True(Check().Passed);
+        Assert.Equal(3,Check().Parts);
+        using (File.Open(first,FileMode.Open,FileAccess.Write,FileShare.None)) Assert.False(Check().Passed);
+        File.WriteAllText(Path.Combine(_root,"list.sfv"),"sample.part04.rar 00000000");
+        Assert.Equal("1 missing",Check().Summary);
+        File.WriteAllText(first,"");
+        Assert.Equal("Empty part",Check().Summary);
+        File.Delete(first);
+        Assert.Equal("Missing file",Check().Summary);
+    }
+
+    [Fact]
     public async Task Readable_archive_extracts_without_touching_the_external_tool()
     {
         var zip = Zip("good.zip", ("inner/readme.txt", "hello"));

@@ -174,7 +174,7 @@ public sealed partial class PlexClient : IDisposable, IPlexWatchlistReader
     /// <summary>Enumerate movie or episode metadata, retaining media paths as observations only.
     /// Pagination has no catalog-size cap; missing or inconsistent pages fail the read.</summary>
     public async Task<IReadOnlyList<PlexLibraryItem>> GetLibraryItemsAsync(string serverUri,
-        PlexLibrary section, CancellationToken ct)
+        PlexLibrary section, CancellationToken ct, bool unwatchedOnly=false)
     {
         if (!ValidSectionId(section.Key)) throw new PlexException("A numeric Plex section is required.");
         var type = section.Type switch
@@ -191,7 +191,7 @@ public sealed partial class PlexClient : IDisposable, IPlexWatchlistReader
         {
             ct.ThrowIfCancellationRequested();
             var start = result.Count;
-            var url = LibraryUrl(serverUri, $"library/sections/{section.Key}/all?type={type}&includeGuids=1" +
+            var url = LibraryUrl(serverUri, $"library/sections/{section.Key}/all?type={type}&includeGuids=1" + (unwatchedOnly ? "&unwatched=1" : "") +
                 $"&X-Plex-Container-Start={start}&X-Plex-Container-Size={pageSize}");
             using var request = Build(HttpMethod.Get, url);
             using var response = await _libraryHttp.SendAsync(request, ct).ConfigureAwait(false);
@@ -318,6 +318,82 @@ public sealed partial class PlexClient : IDisposable, IPlexWatchlistReader
     private static bool ValidSectionId(string value) => value.Length > 0 && value.All(char.IsAsciiDigit) &&
         long.TryParse(value, out var number) && number > 0;
 
+    internal async Task<object> PhoneActivity(string server, string view, CancellationToken ct, string? query = null)
+    {
+        const string page = "?X-Plex-Container-Start=0&X-Plex-Container-Size=40";
+        var path = view switch {
+            "search" when query?.Trim().Length is > 0 and <= 160 => "search"+page+"&query="+Uri.EscapeDataString(query.Trim()),
+            "recent" => "library/recentlyAdded" + page,
+            "unwatched" => "library/all" + page + "&type=1&unwatched=1&sort=addedAt:desc",
+            "history" => "status/sessions/history/all" + page + "&sort=viewedAt:desc",
+            "health" => "library/sections",
+            _ => throw new ArgumentException()
+        };
+        using var request = Build(HttpMethod.Get, LibraryUrl(server,path));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var response = await _libraryHttp.SendAsync(request,ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var container = doc.RootElement.GetProperty("MediaContainer");
+        var list = container.TryGetProperty(view == "health" ? "Directory" : "Metadata", out var data) &&
+            data.ValueKind == JsonValueKind.Array ? data.EnumerateArray().Take(40).ToArray() : [];
+        static string Value(JsonElement row,string key) => row.TryGetProperty(key,out var field) &&
+            field.ValueKind is JsonValueKind.String or JsonValueKind.Number ? field.ToString() : "";
+        return new {
+            configured = true, latencyMs = clock.ElapsedMilliseconds,
+            items = list.Where(row => view != "search" || Value(row,"type") is "movie" or "episode" or "show").Select(row => new {
+                title = Value(row,"title"), series = Value(row,"grandparentTitle"), type = Value(row,"type"),
+                year = Value(row,"year"), addedAt = Value(row,"addedAt"), viewedAt = Value(row,"viewedAt"),
+                scannedAt = Value(row,"scannedAt"), episode = Value(row,"index"), season = Value(row,"parentIndex")
+            }).ToArray()
+        };
+    }
+
+    internal sealed record StreamInfo(string Id, string MediaId, string Title, string User, string Player, string State,
+        string Mode, long Kbps, long Position, long Duration, [property: System.Text.Json.Serialization.JsonIgnore] string Target);
+
+    internal async Task<StreamInfo[]> Streams(string server, CancellationToken ct)
+    {
+        using var request = Build(HttpMethod.Get, LibraryUrl(server, "status/sessions"));
+        using var response = await _libraryHttp.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        static JsonElement Get(JsonElement row, string name) =>
+            row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var v) ? v : default;
+        static string Text(JsonElement row, string name) => Get(row,name).ToString();
+        static long Num(JsonElement row, string name) => long.TryParse(Text(row,name), out var n) ? n : 0;
+        var rows = Get(Get(doc.RootElement,"MediaContainer"),"Metadata");
+        if (rows.ValueKind != JsonValueKind.Array) return [];
+        return rows.EnumerateArray().Select(row => {
+            var player = Get(row,"Player");
+            var session = Get(row,"Session");
+            var transcode = Get(row,"TranscodeSession");
+            var mode = transcode.ValueKind != JsonValueKind.Object ? "Direct play" :
+                Text(transcode,"videoDecision") == "transcode" || Text(transcode,"audioDecision") == "transcode" ? "Transcoding" : "Direct stream";
+            return new StreamInfo(Text(session,"id"), Text(row,"ratingKey"),
+                string.Join(" · ",new[]{Text(row,"grandparentTitle"),Text(row,"title")}.Where(s => s.Length > 0)),
+                Text(Get(row,"User"),"title"), Text(player,"title"), Text(player,"state"), mode,
+                Num(session,"bandwidth"), Num(row,"viewOffset"), Num(row,"duration"), Text(player,"machineIdentifier"));
+        }).ToArray();
+    }
+
+    private static int _commandId;
+    internal async Task StreamCommand(string server, string id, string media, string action, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(media) || action is not ("pause" or "play" or "stop"))
+            throw new ArgumentException();
+        var streams = await Streams(server,ct);
+        var match = streams.SingleOrDefault(s => s.Id == id && s.MediaId == media) ?? throw new InvalidOperationException();
+        if (action != "stop" && (string.IsNullOrWhiteSpace(match.Target) || streams.Count(s => s.Target == match.Target) != 1))
+            throw new InvalidOperationException();
+        var path = action == "stop" ? $"status/sessions/terminate?sessionId={Uri.EscapeDataString(id)}&reason=Stopped%20by%20server%20owner"
+            : $"player/playback/{action}?type=video&commandID={Interlocked.Increment(ref _commandId)}";
+        using var request = Build(HttpMethod.Get, LibraryUrl(server,path));
+        if (action != "stop") request.Headers.Add("X-Plex-Target-Client-Identifier",match.Target);
+        using var response = await _libraryHttp.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
     private static string LibraryUrl(string serverUri, string relative)
     {
         if (!Uri.TryCreate(serverUri, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
@@ -379,7 +455,12 @@ public sealed partial class PlexClient : IDisposable, IPlexWatchlistReader
             }
         return new PlexLibraryItem(key, title, type, OptionalInt(item, "year"),
             OptionalString(item, "grandparentTitle"), OptionalInt(item, "parentIndex"), OptionalInt(item, "index"),
-            guids.ToList().AsReadOnly(), files.AsReadOnly());
+            guids.ToList().AsReadOnly(), files.AsReadOnly())
+        {
+            ViewCount=OptionalInt(item,"viewCount"), LastViewedAt=OptionalInt(item,"lastViewedAt"),
+            ResumeOffset=item.TryGetProperty("viewOffset",out var offset) && offset.ValueKind==JsonValueKind.Number && offset.TryGetInt64(out var resume) ? resume : null,
+            PlexSeriesId=OptionalString(item,"grandparentRatingKey")
+        };
     }
 
     // ---- sharing ----

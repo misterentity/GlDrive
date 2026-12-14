@@ -1,7 +1,10 @@
 namespace GlDrive.Services.Automation;
 
 public sealed record AutomationApprovalRequest(string Id, string ClientId, string ClientName, string Tool,
-    string Reason, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc);
+    string Reason, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc)
+{
+    internal bool MobileReview { get; init; }
+}
 
 /// <summary>Only automation jobs await local decisions. No engine thread or dispatcher is blocked.</summary>
 public sealed class AutomationApprovalBroker : IDisposable
@@ -17,10 +20,12 @@ public sealed class AutomationApprovalBroker : IDisposable
     public IReadOnlyList<AutomationApprovalRequest> Snapshot()
     { lock (_gate) return _pending.Values.Select(p => p.Request).OrderBy(p => p.CreatedUtc).ToArray(); }
 
-    internal async Task<bool> RequestAsync(AutomationPrincipal principal, string tool, string reason, TimeSpan timeout, CancellationToken ct)
+    internal async Task<bool> RequestAsync(AutomationPrincipal principal, string tool, string reason, TimeSpan timeout, CancellationToken ct,
+        bool mobileReview = false)
     {
         var now = DateTimeOffset.UtcNow;
-        var request = new AutomationApprovalRequest(Guid.NewGuid().ToString("N"), principal.Id, principal.Name, tool, reason, now, now + timeout);
+        var request = new AutomationApprovalRequest(Guid.NewGuid().ToString("N"), principal.Id, principal.Name, tool, reason, now, now + timeout)
+            { MobileReview = mobileReview };
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {

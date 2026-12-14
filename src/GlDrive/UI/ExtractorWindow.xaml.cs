@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Threading;
 using GlDrive.Downloads.ArchiveExtraction;
@@ -38,6 +38,9 @@ public partial class ExtractorWindow : Window
             : ExtractorEngineHost.Acquire(ui, startWatchers: true);
 
         ArchiveGrid.ItemsSource = Archives;
+        QueueSearch.TextChanged += (_,_) => FilterQueue();
+        QueueFilter.SelectionChanged += (_,_) => FilterQueue();
+        BatchTools.IsEnabled = !_engine.IsExtracting;
         Archives.CollectionChanged += Archives_CollectionChanged;
         UpdateDropHint();
         ShowEngineSettings();
@@ -70,7 +73,11 @@ public partial class ExtractorWindow : Window
     private void Engine_StatusChanged() => OnUi(UpdateStatus);
 
     private void Engine_ExtractingChanged(bool extracting) =>
-        OnUi(() => ExtractButton.Content = extracting ? "Cancel" : "Extract All");
+        OnUi(() => {
+            ExtractButton.Content = extracting ? "Cancel" : "Extract All";
+            BatchTools.IsEnabled = !extracting;
+            if (!extracting) FilterQueue();
+        });
 
     private void Engine_BatchProgressChanged(double percent) => OnUi(() =>
     {
@@ -215,6 +222,79 @@ public partial class ExtractorWindow : Window
     }
 
     // ── Extraction ──
+
+    private static bool Failed(ArchiveItem item) => item.Status is "Error" or "Cancelled";
+    private void FilterQueue()
+    {
+        var search = QueueSearch.Text.Trim();
+        ArchiveGrid.Items.Filter = obj => obj is ArchiveItem row && row.FilePath.Contains(search,StringComparison.OrdinalIgnoreCase)
+            && (QueueFilter.SelectedIndex switch { 1 => row.Status == "Queued", 2 => Failed(row), 3 => row.Status == "Done", 4 => row.Status != "Done" && row.PassedCheck != true, 5 => row.PassedCheck == true, _ => true });
+    }
+
+    private async void CheckFiles_Click(object sender,RoutedEventArgs e)
+    {
+        if (_engine.IsExtracting) return;
+        var targets = (ArchiveGrid.SelectedItems.Count > 0 ? ArchiveGrid.SelectedItems.Cast<ArchiveItem>() : ArchiveGrid.Items.Cast<ArchiveItem>())
+            .Where(i=>i.Status != "Done").ToArray();
+        if (targets.Length is < 1 or > 100)
+        {
+            MessageBox.Show("Select 1 to 100 unfinished archives or narrow the filter.","Check files");
+            return;
+        }
+        var paths = targets.Select(i=>i.FilePath).ToArray();
+        BatchTools.IsEnabled = false;
+        StatusText.Text = "Checking archive parts…";
+        try
+        {
+            var results = await Task.Run(()=>ArchiveCheck.Inspect(paths,default));
+            if (_engine.IsExtracting) return;
+            foreach (var item in targets.Where(x=>Archives.Contains(x) && x.Status != "Done"))
+                item.SetCheck(results.First(r=>r.Path == item.FilePath));
+            FilterQueue();
+            int readable = results.Count(x=>x.Passed);
+            StatusText.Text = $"{readable} readable · {results.Length-readable} need attention · Contents and checksums unverified";
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+        finally { BatchTools.IsEnabled = !_engine.IsExtracting; }
+    }
+
+    private void SelectChecked_Click(object sender,RoutedEventArgs e)
+    {
+        ArchiveGrid.UnselectAll();
+        foreach (var row in ArchiveGrid.Items.Cast<ArchiveItem>().Where(a=>a.PassedCheck == true && a.Status != "Done"))
+            ArchiveGrid.SelectedItems.Add(row);
+        StatusText.Text = ArchiveGrid.SelectedItems.Count == 0 ? "Run Check files first, then show readable rows." :
+            $"{ArchiveGrid.SelectedItems.Count} readable archives selected";
+    }
+
+    private async void ExtractSelected_Click(object sender, RoutedEventArgs e)
+        => await RunSubset(ArchiveGrid.SelectedItems.Cast<ArchiveItem>());
+
+    private async void RetryFailed_Click(object sender, RoutedEventArgs e)
+        => await RunSubset(ArchiveGrid.Items.Cast<ArchiveItem>().Where(Failed));
+
+    private async Task RunSubset(IEnumerable<ArchiveItem> items)
+    {
+        if (_engine.IsExtracting) return;
+        var paths = items.Where(a=>a.Status != "Done").Select(a=>a.FilePath).ToHashSet(StringComparer.Ordinal);
+        if (paths.Count == 0)
+        {
+            MessageBox.Show("No matching unfinished archives. Check the filter or selection.", "Extractor");
+            return;
+        }
+        if (MessageBox.Show($"Extract {paths.Count} archives with the current output and conflict settings?\nKeep source archives for this run.",
+            "Review extraction",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (_engine.IsExtracting) return;
+        try { await _engine.ExtractAllAsync(paths,keepSources:true); }
+        catch (Exception ex) { MessageBox.Show(ex.Message,"Extractor"); }
+    }
+
+    private void ClearDone_Click(object sender, RoutedEventArgs e)
+    {
+        if (_engine.IsExtracting) return;
+        foreach (var item in Archives.Where(i=>i.Status == "Done").ToArray()) _engine.Remove(item);
+        UpdateStatus();
+    }
 
     private async void Extract_Click(object sender, RoutedEventArgs e)
         => await _engine.ExtractAllAsync();

@@ -88,7 +88,7 @@ public sealed class AutomationStateApprovalTests
     public void Extractor_batch_captures_output_targets_before_the_first_await()
     {
         var source = ExtractorEngineSource.ReadAll();
-        var body = LifecycleSourceGuard.BlockAfter(source, "internal async Task ExtractAllAsync()");
+        var body = LifecycleSourceGuard.BlockAfter(source, "internal async Task ExtractAllAsync(");
         Assert.Contains("var outputDirectories = toExtract.ToDictionary(item => item, GetOutputDir);", body[..body.IndexOf("await", StringComparison.Ordinal)]);
         Assert.Contains("var outputDir = outputDirectories[item];", body);
     }

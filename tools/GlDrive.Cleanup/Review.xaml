@@ -1,0 +1,111 @@
+<Window x:Class="GlDrive.Cleanup.Review"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="GlDrive Cleanup" Background="#F3F5FA" Foreground="#172239" Width="1140" Height="780"
+ MinWidth="865" MinHeight="595" FontFamily="Segoe UI" FontSize="14" WindowStartupLocation="CenterScreen">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="#E8EFFD"/><Setter Property="Foreground" Value="#1549AE"/>
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="16,9"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Box" CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value="0.83"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value="0.67"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value="0.48"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBox"><Setter Property="Padding" Value="8,6"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  <Style TargetType="DataGridColumnHeader">
+   <Setter Property="Background" Value="#ECF0F8"/><Setter Property="Foreground" Value="#4B5970"/>
+   <Setter Property="Padding" Value="8,9"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style TargetType="DataGridCell">
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Padding" Value="8,6"/>
+  </Style>
+  <Style x:Key="Small" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="#54627B"/><Setter Property="FontSize" Value="13"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+ </Window.Resources>
+ <Grid Margin="22">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,15">
+   <TextBlock DockPanel.Dock="Right" Name="Space" FontSize="15" VerticalAlignment="Center" Foreground="#54627B"/>
+   <StackPanel Orientation="Horizontal">
+    <TextBlock Text="&gt;_" Foreground="#7625A7" FontFamily="Consolas" FontSize="25" FontWeight="Bold"/>
+    <TextBlock Text=" GLDRIVE" FontFamily="Consolas" FontSize="24" FontWeight="Bold"/>
+    <TextBlock Text="Cleanup" FontSize="22" Margin="20,0,0,0" FontWeight="SemiBold"/>
+   </StackPanel>
+  </DockPanel>
+  <Border Grid.Row="1" Background="White" CornerRadius="10" Padding="14">
+   <StackPanel>
+    <DockPanel Name="Inputs">
+     <Button DockPanel.Dock="Right" Content="Storage &amp; recovery" Click="StorageClick" Margin="8,0,0,0"/>
+     <Button DockPanel.Dock="Right" Content="_Scan" Name="ScanButton" Background="#185CCE" Foreground="White" Click="ScanClick" Margin="10,0,0,0" MinWidth="94"/>
+     <Button DockPanel.Dock="Right" Content="Browse…" Click="BrowseClick" Margin="10,0,0,0"/>
+     <ComboBox Name="Category" DockPanel.Dock="Right" DisplayMemberPath="Label" Width="202" Margin="12,0,0,0" AutomationProperties.Name="Cleanup category"/>
+     <ComboBox Name="Root" AutomationProperties.Name="Location to scan"/>
+    </DockPanel>
+    <TextBlock Name="Hint" Style="{StaticResource Small}" Margin="0,10,0,0"/>
+   </StackPanel>
+  </Border>
+  <DockPanel Grid.Row="2" Name="Filters" Margin="0,14">
+   <ComboBox Name="Age" DockPanel.Dock="Right" Width="150" AutomationProperties.Name="Age" Margin="10,0,0,0"/>
+   <ComboBox Name="Minimum" DockPanel.Dock="Right" Width="134" AutomationProperties.Name="Size" Margin="10,0,0,0"/>
+   <TextBlock Text="Filter" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+   <TextBox Name="Search" AutomationProperties.Name="Filter by title or path" Padding="10,6" VerticalContentAlignment="Center" BorderBrush="#C4CFE0"/>
+  </DockPanel>
+  <Grid Grid.Row="3">
+   <DataGrid Name="Table" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single" SelectionUnit="FullRow"
+    Background="White" RowBackground="White" AlternatingRowBackground="#F9FAFD" GridLinesVisibility="None"
+    BorderBrush="#DCE1EA" HeadersVisibility="Column" EnableRowVirtualization="True" RowHeight="45" CanUserReorderColumns="False">
+    <DataGrid.Resources>
+     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#D9E8FF"/>
+     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#152338"/>
+     <Style x:Key="RowText" TargetType="TextBlock">
+      <Setter Property="Margin" Value="8,0"/><Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+     </Style>
+    </DataGrid.Resources>
+    <DataGrid.Columns>
+     <DataGridTemplateColumn Width="50">
+      <DataGridTemplateColumn.CellTemplate><DataTemplate>
+       <CheckBox VerticalAlignment="Center" HorizontalAlignment="Center" IsEnabled="{Binding Eligible}"
+        IsChecked="{Binding Pick,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Name}" Click="CheckClick"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate>
+     </DataGridTemplateColumn>
+     <DataGridTextColumn ElementStyle="{StaticResource RowText}" Header="Name" Width="*" Binding="{Binding Name}"/>
+     <DataGridTextColumn ElementStyle="{StaticResource RowText}" Header="Reason to review" Width="212" Binding="{Binding Reason}"/>
+     <DataGridTextColumn ElementStyle="{StaticResource RowText}" Header="Modified" Width="116" Binding="{Binding Date}" SortMemberPath="When"/>
+     <DataGridTextColumn ElementStyle="{StaticResource RowText}" Header="Size" Width="110" Binding="{Binding Size}" SortMemberPath="Bytes"/>
+    </DataGrid.Columns>
+   </DataGrid>
+   <TextBlock Name="Blank" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#526680" TextWrapping="Wrap" MaxWidth="550" IsHitTestVisible="False"/>
+  </Grid>
+  <Border Grid.Row="4" Margin="0,12,0,0" Padding="14,10" Background="White" CornerRadius="9">
+   <StackPanel>
+    <TextBlock Name="DetailTitle" FontWeight="SemiBold"/>
+    <TextBlock Name="Detail" Style="{StaticResource Small}" MaxHeight="54" Margin="0,3,0,0"/>
+    <TextBlock Name="Other" FontSize="13" Foreground="#176847" TextWrapping="Wrap" MaxHeight="54" Margin="0,4,0,0"/>
+   </StackPanel>
+  </Border>
+  <DockPanel Grid.Row="5" Margin="0,15,0,0">
+   <Button DockPanel.Dock="Right" Name="BestVersions" Content="Keep best version" Click="ReviewClick" Margin="8,0,0,0" ToolTip="Review matched editions only. Clear checks first. No files are deleted until you confirm."/>
+   <Button DockPanel.Dock="Right" Name="ReviewButton" Content="Review selection" Click="ReviewClick" Background="#185CCE" Foreground="White" Margin="8,0,0,0"/>
+   <Button DockPanel.Dock="Right" Name="Clear" Content="Clear" Click="ClearClick" Margin="8,0,0,0"/>
+   <Button DockPanel.Dock="Right" Name="SelectCopies" Content="Add copies" Click="CopiesClick" Margin="8,0,0,0"/>
+   <Button DockPanel.Dock="Right" Name="AddShown" Content="Add shown" Click="AddShownClick" Margin="8,0,0,0"/>
+   <CheckBox DockPanel.Dock="Right" Name="PickedOnly" Content="Checked only" Click="PickedOnlyClick" VerticalAlignment="Center" Margin="6,0"/>
+   <TextBlock Name="Summary" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+  </DockPanel>
+ </Grid>
+</Window>

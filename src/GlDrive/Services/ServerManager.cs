@@ -47,6 +47,7 @@ public partial class ServerManager : IDisposable
     public event Action<Alerts.AlertEvent>? IrcAttentionReceived;
     public event Action<string, string>? BncRateLimitDetected; // serverName, message
     public event Action<FtpAuthenticationNotice>? AuthenticationRejected;
+    internal event Action<string>? RemoteChanged;
 
     public ServerManager(AppConfig config, CertificateManager certManager, NotificationStore notificationStore)
     {
@@ -58,6 +59,9 @@ public partial class ServerManager : IDisposable
             CpsvDataHelper.EnableCpsvVerdictPersistence(System.IO.Path.Combine(ConfigManager.AppDataPath, "cpsv-verdicts.json"));
         Hooks = new(config, () => GetDownloadManagers().SelectMany(manager => manager.Store.Items).Select(item => item.LocalPath));
         _spreadManager = new SpreadManager(config);
+        _spreadManager.JobStarted += _ => RemoteChanged?.Invoke("races");
+        _spreadManager.JobEnded += _ => RemoteChanged?.Invoke("races");
+        _spreadManager.JobProgressChanged += _ => RemoteChanged?.Invoke("races");
         _spreadManager.JobEnded += job => Hooks.Publish(new("race.finished", job.ReleaseName, job.Section,
             SceneNameParser.Parse(job.ReleaseName).Quality.ToString(), job.State.ToString()));
         _spreadManager._getMainPool = serverId =>
@@ -67,6 +71,7 @@ public partial class ServerManager : IDisposable
         InitializeSiteHealth();
         InitializeNukes();
         InitializeWanted();
+        _wantedWishlist.Changed += WishlistChanged;
         InitializeWatchlist();
         InitializeCollections();
         InitializeNukeWatch();
@@ -133,6 +138,7 @@ public partial class ServerManager : IDisposable
 
         var service = new MountService(serverConfig, _config.Downloads, _certManager, _spreadManager, _wantedCoordinator, Hooks,
             CompletedDownloadObserved) { DownloadSites = GetMountedServers };
+        service.TransferChanged += () => RemoteChanged?.Invoke("downloads");
 
         service.StateChanged += state =>
         {
@@ -707,6 +713,7 @@ public partial class ServerManager : IDisposable
         if (_ircServices.ContainsKey(serverConfig.Id)) return;
 
         var ircService = new IrcService(serverConfig, _certManager, () => _config.IrcAttention);
+        ircService.MessageReceived += (_, _) => RemoteChanged?.Invoke("irc:" + serverConfig.Id);
         ircService.AttentionReceived += alert => IrcAttentionReceived?.Invoke(alert);
         // A connected mount is the whole precondition: SITE INVITE reuses an idle pooled login,
         // and any new login it needs is already deferred at GuardedFtpLogin. Gating on the
@@ -890,6 +897,7 @@ public partial class ServerManager : IDisposable
         _disposed = true;
         Hooks.Dispose();
         NukeWatch.Dispose();
+        _wantedWishlist.Changed -= WishlistChanged;
         _wantedWishlist.Changed -= Watchlist.QueueOwnershipReconcile;
         Watchlist.Dispose();
         StopSiteHealth();

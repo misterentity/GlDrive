@@ -140,6 +140,7 @@ public partial class SpreadJob : IDisposable
     private readonly Dictionary<string, ActiveTransferInfo> _activeTransfers = new();
     private readonly HashSet<(string fileName, string dstId)> _inFlightFiles =
         new(new FileDstTupleComparer());
+    private readonly RaceDeliveryLimit _confirmedSends = new();
     // Ownership epoch (under _ownershipLock): bumped on every confirmed transfer and
     // captured when a LIST starts, so a listing applied after a completion it could
     // not have seen doesn't revoke that completion (see FileOwnershipReconciler.Prune).
@@ -2708,6 +2709,14 @@ public partial class SpreadJob : IDisposable
                         destsEvaluated++;
                         if (owners.Contains(dstId)) { skippedOwned++; continue; }
                         if (_inFlightFiles.Contains((fileName, dstId))) { skippedOwned++; continue; }
+                        // A later non-empty listing revoked ownership. Retry once, never
+                        // send the same version endlessly if the site discards uploads.
+                        if (_confirmedSends.Exhausted(fileName, dstId, fileInfo.Size))
+                        {
+                            LastError ??= "Destination did not retain a file after two confirmed FXP transfers.";
+                            skippedFailures++;
+                            continue;
+                        }
 
                         // Dest's pool is in a BNC cooldown — can't open a data/
                         // control connection to receive. Skip until it clears.
@@ -2864,7 +2873,7 @@ public partial class SpreadJob : IDisposable
     {
         var srcPool = ResolveSpreadPool(srcId);
         var dstPool = ResolveSpreadPool(dstId);
-        var mode = srcPool != null && dstPool != null ? FxpModeDetector.Detect(srcPool, dstPool) : default;
+        var mode = FxpModeDetector.RaceMode(srcPool?.UseCpsv == true, dstPool?.UseCpsv == true);
 
         // Slots already claimed by TryClaimSlots
 
@@ -2957,7 +2966,7 @@ public partial class SpreadJob : IDisposable
                 lock (_ownershipLock)
                 {
                     if (state == TransferState.Transferring)
-                        _uploadListingProgress[(file.Name, dstId)] = new();
+                        _uploadListingProgress[(file.Name, dstId)] = new() { OnGrowth = size => info?.ObserveRemoteSize(size) };
                     else
                         _uploadListingProgress.Remove((file.Name, dstId));
                 }
@@ -2982,6 +2991,7 @@ public partial class SpreadJob : IDisposable
             armTransferCeiling?.Invoke();
             var progressInfo = info = new ActiveTransferInfo
             {
+                Transport = "Direct FXP",
                 FileName = file.Name,
                 FileSize = file.Size,
                 SourceName = _serverConfigs[srcId].Name,
@@ -2993,40 +3003,12 @@ public partial class SpreadJob : IDisposable
             // a transfer that no longer existed.
             tracked = TrackActiveTransfer($"{file.Name}|{srcId}->{dstId}", progressInfo);
 
-            long lastReportedBytes = 0;
-            var lastCeilingRearm = startTime;
-            transfer.BytesTransferred += totalBytes =>
-            {
-                var delta = totalBytes - lastReportedBytes;
-                lastReportedBytes = totalBytes;
-                var now = DateTime.UtcNow;
-                RecordByteProgress(delta);
-                var elapsed = (now - startTime).TotalSeconds;
-                // Relay ceiling = no-progress window (see FxpFailurePolicy.CeilingTracksProgress).
-                if (FxpFailurePolicy.ShouldRearmOnProgress(lastCeilingRearm, now))
-                {
-                    lastCeilingRearm = now;
-                    armTransferCeiling?.Invoke();
-                }
-
-                lock (_progressLock)
-                {
-                    _siteProgress[dstId].BytesTransferred += delta;
-                    if (elapsed > 0)
-                        _siteProgress[dstId].SpeedBps = totalBytes / elapsed;
-                    progressInfo.BytesTransferred = totalBytes;
-                    progressInfo.SpeedBps = elapsed > 0 ? totalBytes / elapsed : 0;
-                }
-                // Fire event outside lock
-                ProgressChanged?.Invoke(this);
-            };
-
             // TYPE I is sent inside FxpTransfer — don't send it here too
             // (double TYPE I causes response queue desync on BNC servers)
 
             transferProtocolStarted = true;
             var ok = await transfer.ExecuteAsync(srcConn!, dstConn, srcPath, dstPath, mode,
-                _spreadConfig.TransferTimeoutSeconds, ct,
+                FxpModeDetector.RaceCompletionSeconds(_spreadConfig.TransferTimeoutSeconds, file.Size), ct,
                 raceId: Id, srcServerId: srcId, dstServerId: dstId,
                 fileSizeBytes: file.Size);
 
@@ -3045,10 +3027,23 @@ public partial class SpreadJob : IDisposable
                 // our STOR because it already exists), so we still count it as
                 // owned for race-completion bookkeeping.
                 if (!transfer.WasDupe)
+                {
                     _speedTracker.RecordTransfer(srcId, dstId, file.Size, duration);
+                    // Direct data never crosses this PC. Count a file only after
+                    // both servers confirm completion, never an in-flight estimate.
+                    lock (_progressLock)
+                    {
+                        var site = _siteProgress[dstId];
+                        site.BytesTransferred += Math.Max(0, file.Size);
+                        if (duration.TotalSeconds > 0) site.SpeedBps = file.Size / duration.TotalSeconds;
+                    }
+                }
 
                 lock (_ownershipLock)
+                {
+                    _confirmedSends.Record(file.Name, dstId, file.Size);
                     CreditDeliveryNoLock(file.Name, file.Size, dstId, transfer.WasDupe);
+                }
                 RecordUploadedFile(dstId, dstBasePath, file.Name, file.Size, transfer.WasDupe);
                 _forceScan = true; // Rescan — new files likely appeared on source from other racers
                 if (transfer.WasDupe)
@@ -3091,6 +3086,7 @@ public partial class SpreadJob : IDisposable
                 // possibly-corrupt session). Spread pools validate-on-borrow as a
                 // safety net for any mis-narrowed connection.
                 ApplyPoisonAttribution(transfer, srcConn, dstConn);
+                LastError = "Direct FXP failed. Relay is disabled for races. " + transfer.ErrorMessage;
 
                 lock (_failureLock)
                 {
@@ -4355,7 +4351,8 @@ public partial class SpreadJob : IDisposable
             active   = _activeTransfers.Values.Select(t => new ActiveTransferInfo
             {
                 FileName = t.FileName, FileSize = t.FileSize, SourceName = t.SourceName,
-                DestName = t.DestName, BytesTransferred = t.BytesTransferred, SpeedBps = t.SpeedBps
+                DestName = t.DestName, BytesTransferred = t.BytesTransferred, SpeedBps = t.SpeedBps,
+                Transport = t.Transport
             }).ToList();
             inFlight = new HashSet<(string, string)>(_inFlightFiles, new FileDstTupleComparer());
         }
@@ -4621,6 +4618,15 @@ public partial class SpreadJob : IDisposable
 
 public class ActiveTransferInfo
 {
+    public string Transport { get; set; } = "";
+    private readonly long _started = System.Diagnostics.Stopwatch.GetTimestamp();
+    internal void ObserveRemoteSize(long size)
+    {
+        if (size <= BytesTransferred || size > FileSize) return;
+        BytesTransferred = size;
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_started).TotalSeconds;
+        if (elapsed > 0) SpeedBps = size / elapsed;
+    }
     public string FileName { get; set; } = "";
     public long FileSize { get; set; }
     public string SourceName { get; set; } = "";

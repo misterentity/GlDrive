@@ -122,8 +122,26 @@ public partial class SpreadManager
         return jobs.Count;
     }
 
+    internal bool DeferWaiting(string id, DateTime? when)
+    {
+        lock (_lock)
+        {
+            int index = _raceQueue.FindIndex(q => q.RequestId == id);
+            if (_disposed || index < 0 || _controlRequestsInFlight.Contains(id) ||
+                _startingRequests.Any(q => q.RequestId == id) || _activeRequests.Values.Any(q => q.RequestId == id)) return false;
+            var q = _raceQueue[index];
+            if (q.CleanupOnly || q.HasOwnedPartial || q.CleanupAbandoned ||
+                (q.NextProbeAtUtc > DateTime.UtcNow && q.WaitReason != "Scheduled on iPhone") ||
+                (when is { } date && q.IsExpired(date.AddMinutes(1)))) return false;
+            _raceQueue[index] = q with { NextProbeAtUtc = when ?? DateTime.UtcNow.AddSeconds(1),
+                WaitReason = when == null ? null : "Scheduled on iPhone" };
+            ScheduleQueueWakeupNoLock();
+        }
+        return PersistQueue();
+    }
+
     /// <summary>Remove only the selected still-queued identities, with no cancellation or cleanup side effects.</summary>
-    public BulkRaceRemovalResult RemoveQueuedRequests(IEnumerable<string> requestIds)
+    public BulkRaceRemovalResult RemoveQueuedRequests(IEnumerable<string> requestIds, bool allowAbandoned = true)
     {
         var selected = requestIds.ToHashSet(StringComparer.Ordinal);
         int removed;
@@ -134,7 +152,7 @@ public partial class SpreadManager
             removed = _raceQueue.RemoveAll(request =>
             {
                 var removable = selected.Contains(request.RequestId) &&
-                    (request.CleanupAbandoned || (!request.HasOwnedPartial && !request.CleanupOnly)) &&
+                    (request.CleanupAbandoned ? allowAbandoned : !request.HasOwnedPartial && !request.CleanupOnly) &&
                     !_controlRequestsInFlight.Contains(request.RequestId) &&
                     !_startingRequests.Any(starting => starting.RequestId == request.RequestId) &&
                     !_activeRequests.Values.Any(active => active.RequestId == request.RequestId);

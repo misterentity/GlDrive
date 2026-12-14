@@ -12,6 +12,7 @@ public sealed record AutomationPrincipal(string Id, string Name, AutomationCapab
     IReadOnlyList<string> ToolFamilies, bool AllowDestructive, bool IsLegacy = false, string TokenHash = "", IReadOnlyList<string>? AllowedLocalRoots = null)
 {
     public static AutomationPrincipal Legacy { get; } = new("legacy", "Legacy owner", (AutomationCapability)63, [], true, true);
+    internal Remote.PhoneGrant? Phone { get; init; }
 }
 
 public sealed class AutomationDeniedException(string message, string code = "scope_denied") : UnauthorizedAccessException(message)
@@ -34,6 +35,7 @@ public sealed class AutomationAccessController(ControlApiConfig config, Automati
     public AutomationApprovalBroker Approvals { get; } = approvals;
     public bool RequireDangerousApproval => config.Security.RequireDangerousApproval;
     public bool RequiresApproval(AutomationPrincipal principal, AutomationRisk risk) =>
+        principal.Phone != null ? risk.ApprovalReason != null :
         (!principal.IsLegacy || config.Security.RequireLegacyApproval) &&
         (config.Security.RequireDangerousApproval && risk.ApprovalKind.HasFlag(AutomationApprovalKind.Dangerous) ||
         config.Security.RequireConfigurationApproval && risk.ApprovalKind.HasFlag(AutomationApprovalKind.Configuration));
@@ -59,6 +61,8 @@ public sealed class AutomationAccessController(ControlApiConfig config, Automati
     public AutomationRisk Authorize(AutomationPrincipal principal, AutomationToolDefinition tool, JsonElement arguments)
     {
         var risk = AutomationRiskPolicy.Classify(tool, arguments);
+        if (principal.Phone is { } phone)
+            return phone.Authorize(tool, arguments, risk);
         if (principal.IsLegacy)
         {
             if (principal.TokenHash.Length > 0 && !FixedEquals(principal.TokenHash, HashToken(config.Token)))
@@ -167,7 +171,7 @@ public static class AutomationRiskPolicy
             name == "credentials_manage" && Text(args, "action") == "delete" ||
             name == "ftp.download" && Flag(args, "overwrite") || name is "extractor.start" or "extractor.settings")
         { required |= AutomationCapability.LocalFiles; approval ??= "Delete or overwrite local data"; destructive = true; }
-        if (name is "ftp.upload" or "ftp.download" or "player.play_local" or "player.download_torrent" or "cleanup.scan" or "extractor.add" ||
+        if (name is "ftp.upload" or "ftp.download" or "player.play_local" or "player.download_torrent" or "cleanup.scan" or "extractor.check" or "extractor.add" ||
             name.StartsWith("library.", StringComparison.Ordinal) && name is "library.plan" or "library.import" ||
             name == "downloads.enqueue" && Text(args, "localPath") != null)
             required |= AutomationCapability.LocalFiles;

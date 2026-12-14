@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json;
 using GlDrive.Config;
@@ -161,7 +161,8 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
     /// Extract every queued archive that is not Done, one at a time. Called while a batch is
     /// running it cancels that batch instead (the window's Extract/Cancel button).
     /// </summary>
-    internal async Task ExtractAllAsync()
+    internal async Task ExtractAllAsync(IReadOnlySet<string>? selected = null, bool keepSources = false,
+        int? conflict = null, string? destination = null)
     {
         if (_extracting)
         {
@@ -174,10 +175,17 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
             return;
         }
 
-        var toExtract = Archives.Where(a => a.Status != "Done").ToList();
+        var toExtract = Archives.Where(a => a.Status != "Done" && (selected == null || selected.Contains(a.FilePath))).ToList();
+        if (selected != null && (selected.Count == 0 || toExtract.Count != selected.Count))
+            throw new InvalidOperationException("Selection changed. Refresh the extraction queue.");
+        if (conflict is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(conflict));
+        if (destination != null && (!Path.IsPathFullyQualified(destination) || !Directory.Exists(destination)))
+            throw new ArgumentException("Choose an existing destination.");
         if (toExtract.Count == 0) return;
         // Keep the approved output destinations fixed throughout an asynchronous batch.
         var outputDirectories = toExtract.ToDictionary(item => item, GetOutputDir);
+        if (destination != null)
+            foreach (var item in toExtract) outputDirectories[item] = destination;
 
         _extracting = true;
         ExtractingChanged?.Invoke(true);
@@ -190,8 +198,8 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
         _cts = cts;
         var ct = cts.Token;
         var password = Password;
-        var deleteAfter = DeleteAfterExtract;
-        var overwriteIdx = OverwriteMode;
+        var deleteAfter = DeleteAfterExtract && !keepSources;
+        var overwriteIdx = conflict ?? OverwriteMode;
 
         var completed = 0;
 
@@ -201,6 +209,7 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
             {
                 if (ct.IsCancellationRequested) break;
 
+                item.ErrorMessage = null;
                 item.Status = "Extracting";
                 item.Progress = 0;
 
@@ -211,6 +220,7 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
                     await _extractionGate.WaitAsync(ct);
                     try
                     {
+                        var verified=await Task.Run(()=>new VerifiedArchive(item.FilePath,ct),ct);
                         await _unpacker.ExtractArchiveAsync(item.FilePath, outputDir, password, overwriteIdx, ItemProgress(item), ct);
                         item.Status = "Done";
                         item.Progress = 100;
@@ -219,8 +229,8 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
                         // that was repaired and extracted never carries a stale record.
                         _abandonStore.Forget(item.FilePath);
 
-                        if (deleteAfter && !await Task.Run(() => DeleteSourceFiles(item.FilePath), ct))
-                            item.ErrorMessage = "Extracted, but source cleanup was incomplete";
+                        if (deleteAfter && !await Task.Run(() => verified.Cleanup(outputDir,password,ct), ct))
+                            item.ErrorMessage = "Extracted. Output verification or safe removal failed. Check remaining source files.";
                     }
                     finally
                     {
@@ -296,11 +306,6 @@ internal sealed partial class ArchiveExtractionEngine : IDisposable
         }
         catch (Exception ex) { Log.Debug(ex, "Unable to verify prior extraction for {File}", item.FileName); }
         return false;
-    }
-
-    private static bool DeleteSourceFiles(string archivePath)
-    {
-        return ArchiveExtractor.DeleteArchiveSet(archivePath);
     }
 
     // ── Settings ──

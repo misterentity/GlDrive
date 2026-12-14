@@ -37,6 +37,7 @@ public sealed partial class AutomationService
                 throw new KeyNotFoundException($"Unknown wishlist item: {wishlistId}");
             var item = new DownloadItem
             {
+                NotBeforeUtc = DownloadItem.StartTime(Optional(a,"notBeforeUtc",64) ?? ""),
                 RemotePath = path, ReleaseName = name, Category = category, LocalPath = Path.GetFullPath(destination),
                 ServerId = serverId, ServerName = server.Name, WishlistItemId = wishlistId
             };
@@ -115,6 +116,7 @@ public sealed partial class AutomationService
     {
         item.Id, item.RemotePath, item.ReleaseName, item.LocalPath, item.TotalBytes,
         item.DownloadedBytes, item.Status, item.QueuedAt, item.StartedAt, item.CompletedAt,
+        item.NotBeforeUtc, item.TransferFinishedUtc, item.VerificationFinishedUtc, item.ExtractionStartedUtc, item.ExtractionFinishedUtc,
         item.ErrorMessage, item.WishlistItemId, item.Category, item.NukeCorrectionForRelease,
         ServerId = queueId ?? item.ServerId, ServerName = queueName ?? item.ServerName,
         item.RetryCount, item.SourceCompletionPending, item.SourceKind, item.StatusDetail,

@@ -11,7 +11,7 @@
     <StartupObject>GlDrive.Program</StartupObject>
     <AssemblyName>GlDrive</AssemblyName>
     <RootNamespace>GlDrive</RootNamespace>
-    <Version>3.20.54</Version>
+    <Version>3.20.55</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Description>Mount a glftpd FTPS server as a Windows drive letter</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Logging\ops-signatures.json" />
+    <EmbeddedResource Include="Assets\GlDrive.eye" LogicalName="GlDrive.Startup.eye" />
     <ProjectReference Include="..\GlDrive.Core\GlDrive.Core.csproj" />
   </ItemGroup>
 
@@ -47,6 +48,7 @@
     <PackageReference Include="FluentFTP.GnuTLS" Version="[1.0.38]" />
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.4.1" />
     <PackageReference Include="Serilog" Version="4.3.1" />
+    <PackageReference Include="QRCoder" Version="[1.9.0]" />
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
     <PackageReference Include="Meziantou.Framework.Win32.CredentialManager" Version="1.7.17" />
     <PackageReference Include="SharpCompress" Version="0.50.0" />

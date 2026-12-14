@@ -297,12 +297,25 @@ public class FxpTransfer
 
         try
         {
-            // When both support CPSV, try CpsvPasv first (source CPSV, dest regular PASV).
-            // If that fails (BNC backend can't reach dest), fall back to Relay (pipe through local).
-            // IMPORTANT: After CpsvPasv fails, the GnuTLS session may be corrupted internally
-            // (FluentFTP bug: negative error codes used as array indices in Write).
-            // Poison both connections so they're discarded after this transfer attempt.
-            if (mode == FxpMode.Relay)
+            // Race-only path. Neither a remembered failure nor a clean refusal
+            // may open local data sockets. Preserve the direct TLS orientation.
+            if (mode == FxpMode.SourceCpsvDirect)
+            {
+                actualMode = FxpMode.CpsvPasv;
+                ok = await ExecuteSourceCpsvDirect(source.Client, dest.Client, srcPath, dstPath,
+                    transferTimeoutSeconds, ct, pasvSw);
+                if (_sourceOwesRetrReply)
+                    source.Poison("direct FXP dupe-skip left RETR pending on source");
+                if (ok && !WasDupe)
+                    RecordDirectSuccess(srcServerId, dstServerId);
+                if (!ok)
+                {
+                    source.Poison("direct FXP completion timed out");
+                    dest.Poison("direct FXP completion timed out");
+                }
+            }
+            // Standalone copy requests retain their existing fallback policy.
+            else if (mode == FxpMode.Relay)
             {
                 if (!ShouldAttemptDirect(srcServerId, dstServerId, DateTime.UtcNow))
                 {
@@ -368,7 +381,6 @@ public class FxpTransfer
                     FxpMode.PasvPasv => await ExecutePasvPasv(source.Client, dest.Client, srcPath, dstPath, transferTimeoutSeconds, ct, pasvSw),
                     FxpMode.CpsvPasv => await ExecuteCpsvPasv(source.Client, dest.Client, srcPath, dstPath, transferTimeoutSeconds, ct, pasvSw),
                     FxpMode.PasvCpsv => await ExecutePasvCpsv(source.Client, dest.Client, srcPath, dstPath, transferTimeoutSeconds, ct, pasvSw),
-                    FxpMode.Relay    => await ExecuteRelay(source.Client, dest.Client, srcPath, dstPath, transferTimeoutSeconds, fileSizeBytes, ct, pasvSw),
                     _ => throw new ArgumentOutOfRangeException(nameof(mode))
                 };
             }

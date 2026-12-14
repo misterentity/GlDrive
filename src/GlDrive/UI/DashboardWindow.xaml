@@ -173,7 +173,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Logo block -->
-                <Border Grid.Column="0" Background="{DynamicResource TopBarLogoBrush}"
+                <Border x:Name="DashboardLogo" Grid.Column="0" Background="{DynamicResource TopBarLogoBrush}"
                         BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0"
                         Padding="16,0">
                     <Grid VerticalAlignment="Center">
@@ -526,7 +526,8 @@
                         <WrapPanel ItemHeight="40">
                             <Button VerticalAlignment="Center" Content="Download" Command="{Binding DownloadNotificationCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource PrimaryButton}" IsEnabled="{Binding SelectedItem, ElementName=NotificationsGrid, Converter={StaticResource HasSelectionConverter}}"/>
-                            <Button VerticalAlignment="Center" Content="Race" Command="{Binding RaceNotificationCommand}"
+                            <Button Content="IMDb / TMDB" Tag="{Binding SelectedNotificationItem.ReleaseName}" Click="ReleaseLookup_Click" VerticalAlignment="Center" IsEnabled="{Binding SelectedItem, ElementName=NotificationsGrid, Converter={StaticResource HasSelectionConverter}}" Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
+                        <Button VerticalAlignment="Center" Content="Race" Command="{Binding RaceNotificationCommand}"
                                     Padding="12,6" Margin="0,0,6,0" Style="{DynamicResource PrimaryButton}"
                                     ToolTip="Start FXP race for selected release across all configured servers" IsEnabled="{Binding SelectedItem, ElementName=NotificationsGrid, Converter={StaticResource HasSelectionConverter}}"/>
                             <Button VerticalAlignment="Center" Content="Clear All" Command="{Binding ClearNotificationsCommand}"
@@ -629,7 +630,8 @@
                                             <MenuItem Header="Remove selected from feed" Command="{Binding RemoveSelectedNotificationsCommand}"/>
                                             <Separator/>
                                             <MenuItem Header="Search on Servers" Command="{Binding SearchNotificationOnServersCommand}"/>
-                                            <MenuItem Header="Copy Release Name" Command="{Binding CopyNotificationReleaseCommand}"/>
+                                            <MenuItem Header="IMDb / TMDB and poster…" Tag="{Binding SelectedNotificationItem.ReleaseName}" Click="ReleaseLookup_Click"/>
+                                <MenuItem Header="Copy Release Name" Command="{Binding CopyNotificationReleaseCommand}"/>
                                             <Separator/>
                                             <MenuItem Header="Mute category in feed for this server" Command="{Binding MuteFeedCategoryCommand}"/>
                                         </ContextMenu>
@@ -901,7 +903,8 @@
                                                     Padding="12,6" Margin="0,0,0,4" Style="{DynamicResource SecondaryButton}"
                                                     ToolTip="Open download folder in Explorer" IsEnabled="{Binding SelectedItem, ElementName=DownloadsGrid, Converter={StaticResource HasSelectionConverter}}"/>
                                             <Rectangle Style="{StaticResource ToolbarDividerStyle}"/>
-                                            <ui:ClearDownloadsMenuButton x:Name="ClearDownloadsMenu"/>
+                                            <Button Content="IMDb / TMDB" Tag="{Binding SelectedDownloadItem.ReleaseName}" Click="ReleaseLookup_Click" VerticalAlignment="Center" IsEnabled="{Binding SelectedItem, ElementName=DownloadsGrid, Converter={StaticResource HasSelectionConverter}}" Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
+                        <ui:ClearDownloadsMenuButton x:Name="ClearDownloadsMenu"/>
                                             <Rectangle Style="{StaticResource ToolbarDividerStyle}"/>
                                             <Button Content="↑ Up" Command="{Binding MoveUpCommand}" AutomationProperties.Name="Move Up"
                                                     ToolTip="Move the selected download up the queue"
@@ -925,6 +928,7 @@
                               ItemContainerStyle="{StaticResource DownloadQueueItemStyle}">
                         <ListBox.ContextMenu>
                             <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                <MenuItem Header="IMDb / TMDB and poster…" Tag="{Binding SelectedDownloadItem.ReleaseName}" Click="ReleaseLookup_Click"/>
                                 <MenuItem Header="Pause" Command="{Binding PauseDownloadCommand}" IsEnabled="{Binding SelectedDownloadItem.CanPause, FallbackValue=False}"/>
                                 <MenuItem Header="Resume" Command="{Binding ResumeDownloadCommand}" IsEnabled="{Binding SelectedDownloadItem.CanResume, FallbackValue=False}"/>
                                 <MenuItem Header="Cancel selected" Command="{Binding CancelDownloadCommand}"/>
@@ -1044,6 +1048,7 @@
                         </WrapPanel>
                     </Border>
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <Button Content="IMDb / TMDB" Tag="{Binding SelectedSearchResult.ReleaseName}" Click="ReleaseLookup_Click" VerticalAlignment="Center" IsEnabled="{Binding SelectedItem, ElementName=SearchGrid, Converter={StaticResource HasSelectionConverter}}" Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
                         <Button Content="Download Selected" HorizontalAlignment="Left" Command="{Binding DownloadSearchResultCommand}"
                                 Padding="16,6" Style="{DynamicResource PrimaryButton}"
                                 ToolTip="Download all selected results (Ctrl+click to multi-select)" IsEnabled="{Binding SelectedItem, ElementName=SearchGrid, Converter={StaticResource HasSelectionConverter}}"/>
@@ -1061,6 +1066,7 @@
                         <DataGrid.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Download Selected" Command="{Binding DownloadSearchResultCommand}" FontWeight="Bold"/>
+                                <MenuItem Header="IMDb / TMDB and poster…" Tag="{Binding SelectedSearchResult.ReleaseName}" Click="ReleaseLookup_Click"/>
                                 <MenuItem Header="Copy Release Name" Command="{Binding CopySearchResultCommand}"/>
                             </ContextMenu>
                         </DataGrid.ContextMenu>
@@ -2304,6 +2310,7 @@
                     </DockPanel>
                     <!-- Status + progress -->
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button Content="IMDb / TMDB" Tag="{Binding SelectedPreDbItem.Name}" Click="ReleaseLookup_Click" DockPanel.Dock="Right" VerticalAlignment="Center" IsEnabled="{Binding SelectedItem, ElementName=PreDbGrid, Converter={StaticResource HasSelectionConverter}}" Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
                         <TextBlock Text="{Binding PreDbStatus}" Foreground="{DynamicResource ForegroundDimBrush}" FontSize="12"/>
                         <ProgressBar Value="{Binding PreDbRefreshProgress}" Minimum="0" Maximum="100"
                                      Height="3" Margin="12,0,0,0" VerticalAlignment="Center"
@@ -2321,6 +2328,7 @@
                                 <MenuItem Header="Search on Servers" Command="{Binding SearchPreDbOnServersCommand}" FontWeight="Bold"/>
                                 <MenuItem Header="Race / Spread" Command="{Binding RacePreDbCommand}"/>
                                 <Separator/>
+                                <MenuItem Header="IMDb / TMDB and poster…" Tag="{Binding SelectedPreDbItem.Name}" Click="ReleaseLookup_Click"/>
                                 <MenuItem Header="Copy Release Name" Command="{Binding CopyPreDbReleaseCommand}"/>
                             </ContextMenu>
                         </DataGrid.ContextMenu>
@@ -2600,6 +2608,7 @@
                                                                 <TextBlock Text="{Binding Sites}" FontSize="12" TextWrapping="Wrap"
                                                                            Foreground="{DynamicResource ForegroundDimBrush}"/>
                                                                 <WrapPanel Margin="0,6,0,4">
+                                                                    <Button Content="IMDb / TMDB" Tag="{Binding ReleaseName}" Click="ReleaseLookup_Click"  Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
                                                                     <Button Content="Add selected site" Padding="8,4" Margin="0,0,6,0"
                                                                             Command="{Binding DataContext.AddQueuedSiteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                                             CommandParameter="{Binding}"/>
@@ -2676,6 +2685,7 @@
                                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,14,0">
                                                                 <TextBlock ui:ReleaseNameText.Source="{Binding Release}" Style="{DynamicResource DisplayTextStyle}" FontSize="13" Foreground="{DynamicResource ForegroundBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Release}"/>
                                                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                                    <Button Content="IMDb / TMDB" Tag="{Binding Release}" Click="ReleaseLookup_Click"  Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
                                                                     <TextBlock Text="{Binding Section}" Style="{DynamicResource MicroTextStyle}"/>
                                                                     <TextBlock Text=" · " Foreground="{DynamicResource TextFaintBrush}"/>
                                                                     <TextBlock Text="{Binding FilesDoneTotalDisplay, FallbackValue=0 / 0}" Style="{DynamicResource MicroTextStyle}"/>
@@ -2945,10 +2955,11 @@
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <ComboBox Grid.ColumnSpan="2" ItemsSource="{Binding ServerList}" SelectedItem="{Binding LeftServer}"
                                           AutomationProperties.Name="Left server" Margin="0,0,0,6"/>
-                                <TextBox Grid.Row="1" Text="{Binding LeftPath, UpdateSourceTrigger=PropertyChanged}"
+                                <DockPanel Grid.Row="1"><Button Content="IMDb / TMDB" Tag="{Binding LeftPath}" Click="ReleaseLookup_Click" DockPanel.Dock="Right" Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
+                                <TextBox Text="{Binding LeftPath, UpdateSourceTrigger=PropertyChanged}"
                                          AutomationProperties.Name="Left folder path" VerticalContentAlignment="Center" Margin="0,0,6,0">
                                     <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding LeftGoCommand}"/></TextBox.InputBindings>
-                                </TextBox>
+                                </TextBox></DockPanel>
                                 <Button Grid.Row="1" Grid.Column="1" Content="Go" Command="{Binding LeftGoCommand}"
                                         Padding="12,6" Style="{DynamicResource SecondaryButton}"/>
                             </Grid>
@@ -3004,10 +3015,11 @@
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <ComboBox Grid.ColumnSpan="2" ItemsSource="{Binding ServerList}" SelectedItem="{Binding RightServer}"
                                           AutomationProperties.Name="Right server" Margin="0,0,0,6"/>
-                                <TextBox Grid.Row="1" Text="{Binding RightPath, UpdateSourceTrigger=PropertyChanged}"
+                                <DockPanel Grid.Row="1"><Button Content="IMDb / TMDB" Tag="{Binding RightPath}" Click="ReleaseLookup_Click" DockPanel.Dock="Right" Padding="10,5" Margin="0,0,6,0" Style="{DynamicResource SecondaryButton}" ToolTip="Look up title, poster, rating and episode information"/>
+                                <TextBox Text="{Binding RightPath, UpdateSourceTrigger=PropertyChanged}"
                                          AutomationProperties.Name="Right folder path" VerticalContentAlignment="Center" Margin="0,0,6,0">
                                     <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding RightGoCommand}"/></TextBox.InputBindings>
-                                </TextBox>
+                                </TextBox></DockPanel>
                                 <Button Grid.Row="1" Grid.Column="1" Content="Go" Command="{Binding RightGoCommand}"
                                         Padding="12,6" Style="{DynamicResource SecondaryButton}"/>
                             </Grid>

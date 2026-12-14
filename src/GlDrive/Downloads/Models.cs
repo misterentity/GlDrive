@@ -58,6 +58,21 @@ public sealed class WishlistCopy
 
 public class DownloadItem
 {
+    public DateTime? NotBeforeUtc { get; set; }
+    public DateTime? TransferFinishedUtc { get; set; }
+    public DateTime? VerificationFinishedUtc { get; set; }
+    public DateTime? ExtractionStartedUtc { get; set; }
+    public DateTime? ExtractionFinishedUtc { get; set; }
+
+    internal static DateTime? StartTime(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (!DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var time) ||
+            time <= DateTimeOffset.UtcNow || time > DateTimeOffset.UtcNow.AddDays(30))
+            throw new ArgumentException("Choose a start time within the next 30 days.");
+        return time.UtcDateTime;
+    }
     // Diagnostic only: stale persisted deadlines must never delay work after a restart.
     [System.Text.Json.Serialization.JsonIgnore]
     public GlDrive.Services.WaitingState? RuntimeWait { get; set; }

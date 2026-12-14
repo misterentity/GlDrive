@@ -89,6 +89,8 @@ public partial class DashboardWindow : Window
         _config = config;
         _serverManager = serverManager;
         InitializeComponent();
+        if (!demoMode && Content is System.Windows.Controls.Grid surface)
+            StartupEye.Attach(this, surface, DashboardLogo);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         var vm = new DashboardViewModel(serverManager, config, notificationStore);
@@ -377,6 +379,19 @@ public partial class DashboardWindow : Window
     }
 
     private void IrcCopyRelease_Click(object sender, RoutedEventArgs e) => ClipboardHelper.TrySetText(_ircMenuRelease);
+
+    private void ReleaseLookup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string name }) ShowReleaseLookup(name);
+    }
+
+    internal void ShowReleaseLookup(string name)
+    {
+        if (_demoMode) return;
+        var release=name.Trim().TrimEnd('/','\\').Split('/','\\').Last();
+        if (string.IsNullOrWhiteSpace(release)) { MessageBox.Show(this,"Choose a release or open a release folder first.","IMDb / TMDB"); return; }
+        new ReleaseInfoWindow(release, _config, () => _serverManager.CurrentLibraryIndex) { Owner = this }.Show();
+    }
 
     private void IrcReleaseInfo_Click(object sender, RoutedEventArgs e)
     {

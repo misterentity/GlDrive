@@ -39,6 +39,7 @@ internal enum PartialCleanupVerdict { Wipe, Complete, Shared, Unsafe, Unproven }
 /// <summary>A current upload attempt's observations from listings already being made.</summary>
 internal sealed class UploadListingProgress
 {
+    internal Action<long>? OnGrowth { get; init; }
     private long? _previousSize;
     internal long ObserveForAttempt(long size, UploadListingProgress? capturedAttempt) =>
         ReferenceEquals(this, capturedAttempt) ? Observe(size) : 0;
@@ -48,8 +49,24 @@ internal sealed class UploadListingProgress
         if (size < 0) return 0;
         var delta = _previousSize is { } previous && size > previous ? size - previous : 0;
         _previousSize = size;
+        if (delta > 0) OnGrowth?.Invoke(size);
         return delta;
     }
+}
+
+// Per race, under SpreadJob's ownership lock. A replacement with another
+// length is new evidence, and another destination gets its own independent budget.
+internal sealed class RaceDeliveryLimit
+{
+    private readonly Dictionary<(string fileName, string dstId), (long size, int count)> _sent =
+        new(new FileDstTupleComparer());
+    internal void Record(string file, string dst, long size)
+    {
+        var prior = _sent.GetValueOrDefault((file, dst));
+        _sent[(file, dst)] = (size, prior.size == size ? prior.count + 1 : 1);
+    }
+    internal bool Exhausted(string file, string dst, long size) =>
+        _sent.TryGetValue((file, dst), out var prior) && prior.size == size && prior.count >= 2;
 }
 
 internal static class RaceLifetimePolicy

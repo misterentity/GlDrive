@@ -15,6 +15,77 @@ namespace GlDrive.Tests;
 public sealed class FxpTransferTelemetryTests
 {
     [Theory]
+    [InlineData(false, false, FxpMode.PasvPasv)]
+    [InlineData(false, true, FxpMode.PasvCpsv)]
+    [InlineData(true, false, FxpMode.CpsvPasv)]
+    [InlineData(true, true, FxpMode.SourceCpsvDirect)]
+    public void AllRacePairsUseOnlyDirectModes(bool source, bool destination, FxpMode expected) =>
+        Assert.Equal(expected, FxpModeDetector.RaceMode(source, destination));
+
+    [Fact]
+    public void DirectTimeoutHasAFloorAndStaysBelowExistingCeiling()
+    {
+        Assert.Equal(60, FxpModeDetector.RaceCompletionSeconds(60, 0));
+        Assert.Equal(144, FxpModeDetector.RaceCompletionSeconds(60, 300000000));
+        Assert.Equal(150, FxpModeDetector.RaceCompletionSeconds(60, long.MaxValue));
+    }
+
+    [Fact]
+    public void MissingConfirmedCopiesHaveOneRetryPerDestinationAndSize()
+    {
+        var limit = new RaceDeliveryLimit();
+        limit.Record("a.bin", "server", 42);
+        Assert.False(limit.Exhausted("a.bin", "server", 42));
+        limit.Record("a.bin", "server", 42);
+        Assert.True(limit.Exhausted("A.bin", "server", 42));
+        Assert.False(limit.Exhausted("a.bin", "another", 42));
+        Assert.False(limit.Exhausted("a.bin", "server", 45));
+    }
+
+    [Fact]
+    public void DirectProgressOnlyUsesGrowthDuringTheSameAttempt()
+    {
+        var info = new ActiveTransferInfo { FileSize = 100 };
+        var progress = new UploadListingProgress { OnGrowth = info.ObserveRemoteSize };
+        progress.ObserveForAttempt(40, progress);
+        progress.ObserveForAttempt(80, new());
+        Assert.Equal(0, info.BytesTransferred);
+        progress.ObserveForAttempt(70, progress);
+        Assert.Equal(70, info.BytesTransferred);
+        progress.ObserveForAttempt(200, progress);
+        Assert.Equal(70, info.BytesTransferred);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RaceIgnoresCachedRelayAndNeverFallsBackAfterRefusal(bool available)
+    {
+        await using var sourceServer = new ControlServer(cpsvAvailable: available);
+        await using var destinationServer = new ControlServer();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var src = Client(sourceServer.Port);
+        using var dst = Client(destinationServer.Port);
+        await src.Connect(timeout.Token);
+        await dst.Connect(timeout.Token);
+        var a = Guid.NewGuid().ToString("N");
+        var b = Guid.NewGuid().ToString("N");
+        FxpTransfer.RecordDirectFailure(a, b, DateTime.UtcNow);
+        Assert.False(FxpTransfer.ShouldAttemptDirect(a, b, DateTime.UtcNow));
+        FileTransferEvent? observed = null;
+        var transfer = new FxpTransfer(evt => observed = evt);
+        var ok = await transfer.ExecuteAsync(new PooledConnection(src, null!), new PooledConnection(dst, null!),
+            "/fixture/file.bin", "/target/file.bin", FxpModeDetector.RaceMode(true, true), 3,
+            timeout.Token, "race-fixture", a, b, 4096);
+        Assert.Equal(available, ok);
+        Assert.Equal("CpsvPasv", observed?.TransferMode);
+        Assert.Single(sourceServer.Commands, c => c == "CPSV");
+        Assert.DoesNotContain("CPSV", destinationServer.Commands);
+        Assert.DoesNotContain("PASV", destinationServer.Commands);
+        Assert.Equal(available, destinationServer.Commands.Any(c => c.StartsWith("PORT ")));
+    }
+
+    [Theory]
     [InlineData(FxpMode.Relay, FxpMode.CpsvPasv, false)]
     [InlineData(FxpMode.Relay, FxpMode.CpsvPasv, true)]
     [InlineData(FxpMode.CpsvPasv, FxpMode.CpsvPasv, false)]

@@ -8,12 +8,7 @@ using Xunit;
 namespace GlDrive.Tests;
 
 /// <summary>
-/// 2026-10-04..06: 13 of 13 "FXP transfer timed out" warnings were siteb -> sited Relay
-/// transfers still streaming at ~2.4 MB/s when the 180s per-transfer ceiling fired — one at
-/// 496,910,336 of 500,000,000 bytes, nine Ted.Lasso 650 MB volumes in 50 minutes. The ceiling
-/// was a wall clock; a volume that needs ~270s could never finish on a slow-but-healthy route
-/// and was re-sent from zero. For Relay (the only mode that observes progress) the ceiling now
-/// measures inactivity: every progress report re-arms it.
+/// Relay policy helpers and the direct-only timeout contract used by live races.
 /// </summary>
 public sealed class RelayProgressCeilingTests
 {
@@ -29,13 +24,13 @@ public sealed class RelayProgressCeilingTests
         throw new InvalidOperationException("Could not locate SpreadJob.cs");
     }
 
-    private static string ProgressHandler()
+    private static string RaceTransfer()
     {
         var src = Source();
-        var exec = src.IndexOf("private async Task ExecuteTransfer(", StringComparison.Ordinal);
-        var start = src.IndexOf("transfer.BytesTransferred += totalBytes =>", exec, StringComparison.Ordinal);
-        var end = src.IndexOf("transferProtocolStarted = true", start, StringComparison.Ordinal);
-        Assert.True(exec >= 0 && start > exec && end > start, "fixture drift: progress handler anchors moved");
+        var start = src.IndexOf("private async Task ExecuteTransfer(",StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var end = src.IndexOf("fileSizeBytes: file.Size",start,StringComparison.Ordinal);
+        Assert.True(end > start);
         return src[start..end];
     }
 
@@ -57,23 +52,30 @@ public sealed class RelayProgressCeilingTests
         => Assert.Equal(tracks, FxpFailurePolicy.CeilingTracksProgress(mode, moved));
 
     [Fact]
-    public void Progress_handler_rearms_the_ceiling_through_the_throttle()
+    public void Race_ceiling_starts_after_borrow_and_uses_the_file_size()
     {
-        var handler = ProgressHandler();
-        var check = handler.IndexOf("FxpFailurePolicy.ShouldRearmOnProgress(lastCeilingRearm, now)", StringComparison.Ordinal);
-        var arm = handler.IndexOf("armTransferCeiling?.Invoke();", StringComparison.Ordinal);
-        var stamp = handler.IndexOf("lastCeilingRearm = now;", StringComparison.Ordinal);
-        Assert.True(check >= 0, "progress must consult the re-arm throttle");
-        Assert.True(arm > check && stamp > check, "re-arm and its timestamp must sit behind the throttle");
+        var transfer = RaceTransfer();
+        var borrowed = transfer.IndexOf("await Task.WhenAll", StringComparison.Ordinal);
+        var armed = transfer.IndexOf("armTransferCeiling?.Invoke();", StringComparison.Ordinal);
+        var execute = transfer.IndexOf("await transfer.ExecuteAsync",StringComparison.Ordinal);
+        Assert.True(borrowed >= 0 && armed > borrowed && execute > armed);
+        Assert.Contains("FxpModeDetector.RaceCompletionSeconds(_spreadConfig.TransferTimeoutSeconds, file.Size)",transfer[execute..]);
+        Assert.Equal(60,FxpModeDetector.RaceCompletionSeconds(60,1));
+        Assert.Equal(100,FxpModeDetector.RaceCompletionSeconds(60,200L<<20));
+        Assert.Equal(150,FxpModeDetector.RaceCompletionSeconds(60,1L<<30));
     }
 
     [Fact]
-    public void Rearm_is_not_gated_on_the_detected_mode()
+    public void Race_uses_direct_modes_for_every_site_pair()
     {
-        // CPSV-PASV falls back to Relay inside FxpTransfer; gating on the DETECTED mode would
-        // leave that relay on the wall-clock ceiling. Progress events are the evidence.
-        var handler = ProgressHandler();
-        Assert.DoesNotContain("mode", handler.Replace("lastCeilingRearm", ""), StringComparison.OrdinalIgnoreCase);
+        var transfer = RaceTransfer();
+        Assert.Contains("var mode = FxpModeDetector.RaceMode(",transfer);
+        Assert.Contains("srcPath, dstPath, mode,",transfer);
+        Assert.DoesNotContain("transfer.BytesTransferred +=",transfer);
+        Assert.Equal(FxpMode.SourceCpsvDirect,FxpModeDetector.RaceMode(true,true));
+        Assert.Equal(FxpMode.CpsvPasv,FxpModeDetector.RaceMode(true,false));
+        Assert.Equal(FxpMode.PasvCpsv,FxpModeDetector.RaceMode(false,true));
+        Assert.Equal(FxpMode.PasvPasv,FxpModeDetector.RaceMode(false,false));
     }
 
     [Fact]

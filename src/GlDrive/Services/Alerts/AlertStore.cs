@@ -49,6 +49,7 @@ public sealed class AlertStore
     }
 
     public AlertEntry[] Snapshot() { lock (_gate) return _entries.ToArray(); }
+    internal event Action? InboxChanged;
 
     internal bool IsSnoozed(string id, DateTimeOffset now)
     {
@@ -77,6 +78,7 @@ public sealed class AlertStore
             }
             Trim();
             _revision++;
+            InboxChanged?.Invoke();
             return (entry, index >= 0);
         }
     }
@@ -93,6 +95,7 @@ public sealed class AlertStore
                 SnoozedUntilUtc = updateSnooze || snoozedUntil.HasValue ? snoozedUntil : _entries[index].SnoozedUntilUtc
             };
             _revision++;
+            InboxChanged?.Invoke();
             return true;
         }
     }

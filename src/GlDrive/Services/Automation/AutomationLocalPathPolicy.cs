@@ -47,10 +47,10 @@ internal static class AutomationLocalPathPolicy
         {
             "ftp.upload" or "ftp.download" or "downloads.enqueue" => "localPath",
             "player.play_local" => "path", "player.download_torrent" => "directory",
-            "cleanup.scan" or "cleanup.delete" => "root", "library.plan" or "library.import" => "sourcePath", _ => null
+            "cleanup.scan" or "cleanup.delete" or "companion.hold" or "companion.care" or "companion.recovery" or "companion.restore" or "companion.purge" => "root", "library.plan" or "library.import" => "sourcePath", _ => null
         };
         if (property != null && Text(args, property) is { } path) yield return path;
-        var array = tool == "cleanup.delete" ? "files" : tool == "extractor.add" ? "paths" : null;
+        var array = tool is "cleanup.delete" or "companion.hold" ? "files" : tool is "extractor.add" or "extractor.check" ? "paths" : null;
         if (array != null && args.TryGetProperty(array, out var values) && values.ValueKind == JsonValueKind.Array)
             foreach (var item in values.EnumerateArray()) if (item.ValueKind == JsonValueKind.String) yield return item.GetString()!;
         if (tool == "extractor.settings" && args.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object)

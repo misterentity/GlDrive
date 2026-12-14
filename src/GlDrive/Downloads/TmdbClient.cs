@@ -202,6 +202,79 @@ public partial class TmdbClient : IDisposable
     }
 
 
+    private static object[] PhoneTitles(IEnumerable<JsonElement> rows, string kind)
+    {
+        var output = new List<object>();
+        foreach (var row in rows.Take(100))
+        {
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("id",out var key) ||
+                key.ValueKind != JsonValueKind.Number || !key.TryGetInt32(out var id) || id < 1) continue;
+            string Text(string field) => row.TryGetProperty(field,out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+            var title = Text(kind == "tv" ? "name" : "title");
+            if (string.IsNullOrWhiteSpace(title)) continue;
+            var date = Text(kind == "tv" ? "first_air_date" : "release_date");
+            var poster = Text("poster_path");
+            output.Add(new {
+                type = kind == "tv" ? "TvShow" : "Movie", tmdbId = id, title, releaseDate = date,
+                year = date.Length >= 4 && int.TryParse(date[..4],out int year) ? (int?)year : null,
+                plot = Text("overview"), posterUrl = poster.StartsWith('/') ? "https://image.tmdb.org/t/p/w342"+poster : null
+            });
+        }
+        return output.ToArray();
+    }
+
+    internal async Task<object> PhoneTrending(CancellationToken ct)
+    {
+        if (!HasApiKey) return new { configured = false };
+        using var response = await _http.GetAsync($"3/trending/all/week?api_key={ApiKey}",ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var entries = doc.RootElement.GetProperty("results").EnumerateArray().ToArray();
+        object[] Media(string kind) => PhoneTitles(entries.Where(x =>
+            x.TryGetProperty("media_type",out var type) && type.GetString()==kind),kind);
+        return new { configured = true, movies = Media("movie"), shows = Media("tv") };
+    }
+
+    internal async Task<object> PhoneCollection(int id, CancellationToken ct)
+    {
+        if (!HasApiKey || id < 1) throw new ArgumentException();
+        using var response = await _http.GetAsync($"3/collection/{id}?api_key={ApiKey}", ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        return new { items = PhoneTitles(doc.RootElement.GetProperty("parts").EnumerateArray(),"movie") };
+    }
+
+    internal async Task<object> PhoneDetails(int id, string kind, CancellationToken ct)
+    {
+        if (!HasApiKey || id <= 0 || kind is not ("movie" or "tv")) throw new ArgumentException();
+        using var response = await _http.GetAsync($"3/{kind}/{id}?api_key={ApiKey}&append_to_response=credits,videos,recommendations,external_ids", ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        IEnumerable<JsonElement> Rows(string name, string field) =>
+            doc.RootElement.TryGetProperty(name, out var container) && container.ValueKind == JsonValueKind.Object &&
+            container.TryGetProperty(field, out var rows) && rows.ValueKind == JsonValueKind.Array ? rows.EnumerateArray() : [];
+        static string Text(JsonElement row, string key) =>
+            row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+        var detail = doc.RootElement;
+        var imdb = Text(detail,"imdb_id");
+        if (string.IsNullOrEmpty(imdb) && detail.TryGetProperty("external_ids",out var ids) && ids.ValueKind == JsonValueKind.Object)
+            imdb = Text(ids,"imdb_id");
+        return new {
+            imdbId = ReleaseInfoLookup.ValidImdb(imdb),
+            genres = detail.TryGetProperty("genres",out var genres) && genres.ValueKind == JsonValueKind.Array
+                ? string.Join(", ", genres.EnumerateArray().Where(g=>g.ValueKind == JsonValueKind.Object).Take(8).Select(g=>Text(g,"name"))) : "",
+            runtime = detail.TryGetProperty("runtime",out var duration) && duration.ValueKind == JsonValueKind.Number && duration.TryGetInt32(out var minutes) ? minutes : 0,
+            status = Text(detail,"status"),
+            collectionId = doc.RootElement.TryGetProperty("belongs_to_collection",out var group) && group.ValueKind == JsonValueKind.Object &&
+                group.TryGetProperty("id",out var key) && key.ValueKind == JsonValueKind.Number && key.TryGetInt32(out var groupId) ? groupId : 0,
+            recommendations = PhoneTitles(Rows("recommendations","results"),kind),
+            cast = Rows("credits","cast").Take(10).Select(r => new { name = Text(r,"name"), role = Text(r,"character") }).ToArray(),
+            trailer = Rows("videos","results").Where(r => Text(r,"site") == "YouTube" && Text(r,"type") == "Trailer")
+                .Select(r => Text(r,"key")).FirstOrDefault(k => k.Length == 11 && k.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')),
+            plot = Text(doc.RootElement,"overview")
+        };
+    }
+
     public async Task<TmdbSearchResult[]> SearchMulti(string query, CancellationToken ct = default)
     {
         if (!HasApiKey || string.IsNullOrWhiteSpace(query)) return [];
@@ -220,7 +293,7 @@ public partial class TmdbClient : IDisposable
         if (!HasApiKey) return null;
         try
         {
-            var url = $"3/tv/{tvId}?api_key={ApiKey}";
+            var url = $"3/tv/{tvId}?api_key={ApiKey}&append_to_response=external_ids";
             var response = await _http.GetStringAsync(url, ct);
             return JsonSerializer.Deserialize<TmdbTvDetail>(response, JsonOptions);
         }
@@ -357,8 +430,16 @@ public class TmdbSearchResult
     [JsonIgnore] public int? YearParsed => DateStr is { Length: >= 4 } ? int.TryParse(DateStr[..4], out var y) ? y : null : null;
 }
 
+public class TmdbExternalIds
+{
+    [JsonPropertyName("imdb_id")]
+    public string? ImdbId { get; set; }
+}
+
 public class TmdbTvDetail
 {
+    [JsonPropertyName("external_ids")]
+    public TmdbExternalIds? ExternalIds { get; set; }
     public int Id { get; set; }
     public string Name { get; set; } = "";
     [JsonPropertyName("number_of_seasons")]

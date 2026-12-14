@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWPF>true</UseWPF>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>GlDrive.Cleanup</AssemblyName>
+    <ApplicationIcon>../../src/GlDrive/Assets/gldrive.ico</ApplicationIcon>
+    <StartupObject>GlDrive.Cleanup.Program</StartupObject>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GlDriveAssemblyDir)' == ''">
+    <ProjectReference Include="../../src/GlDrive/GlDrive.csproj" AdditionalProperties="PublishSingleFile=false;SelfContained=false" />
+  </ItemGroup>
+  <!-- A release can package just the review engine from an existing GlDrive build. -->
+  <ItemGroup Condition="'$(GlDriveAssemblyDir)' != ''">
+    <Reference Include="GlDrive"><HintPath>$(GlDriveAssemblyDir)/GlDrive.dll</HintPath></Reference>
+    <Reference Include="GlDrive.Core"><HintPath>$(GlDriveAssemblyDir)/GlDrive.Core.dll</HintPath></Reference>
+    <Reference Include="Serilog"><HintPath>$(GlDriveAssemblyDir)/Serilog.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

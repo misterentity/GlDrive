@@ -1,0 +1,47 @@
+<UserControl x:Class="GlDrive.UI.RemotePanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="Open" Unloaded="Close">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="18,10,18,22">
+            <TextBlock Text="Remote access" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock Text="Changes here apply immediately when you click Apply remote settings. Access requires a paired device." Margin="0,4,0,14" TextWrapping="Wrap"/>
+            <CheckBox Name="Switch" Content="Enable private connections over Tailscale"/>
+            <WrapPanel Margin="0,10">
+                <TextBlock Text="Port" VerticalAlignment="Center"/>
+                <TextBox Name="Port" Width="75" Margin="8,0,20,0"/>
+                <TextBlock Text="Keep approvals unlocked for" VerticalAlignment="Center"/>
+                <TextBox Name="Minutes" Width="54" Margin="8,0"/>
+                <TextBlock Text="minutes (0–15)" VerticalAlignment="Center"/>
+            </WrapPanel>
+            <WrapPanel>
+                <CheckBox Name="Lan" Content="Also allow this LAN" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <ComboBox Name="Address" MinWidth="175"/>
+            </WrapPanel>
+            <Expander Header="Custom private networks" Margin="0,10">
+                <StackPanel>
+                    <TextBlock Text="One local IP and allowed source network per line, e.g. 10.8.0.2 10.8.0.0/24" TextWrapping="Wrap"/>
+                    <TextBox Name="Custom" AcceptsReturn="True" MinHeight="48" VerticalScrollBarVisibility="Auto"/>
+                </StackPanel>
+            </Expander>
+            <WrapPanel>
+                <Button Content="Apply remote settings" Click="Apply" Padding="12,6"/>
+                <Button Content="Reset identity…" Click="Reset" Padding="12,6" Margin="8,0"/>
+            </WrapPanel>
+            <TextBlock Name="Status" Margin="0,10" TextWrapping="Wrap" FontFamily="Consolas"/>
+            <TextBlock Name="Notice" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <WrapPanel Margin="0,10">
+                <Button Name="PairButton" Content="Pair a device" Padding="12,6" Click="Pair"/>
+                <CheckBox Name="Limited" Content="Limit new device to viewing and operating" VerticalAlignment="Center" Margin="14,0"/>
+            </WrapPanel>
+            <StackPanel Name="Offer" Visibility="Collapsed">
+                <TextBlock Text="Scan with GlDrive Remote within 10 minutes. Keep this one-use link private." TextWrapping="Wrap"/>
+                <Image Name="Code" Width="320" Height="320" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                <TextBox Name="Link" IsReadOnly="True" HorizontalScrollBarVisibility="Auto"/>
+                <Button Content="Cancel pairing" Click="Cancel" HorizontalAlignment="Left" Margin="0,6"/>
+            </StackPanel>
+            <TextBlock Text="Paired devices" FontSize="16" FontWeight="SemiBold" Margin="0,8"/>
+            <StackPanel Name="Devices"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

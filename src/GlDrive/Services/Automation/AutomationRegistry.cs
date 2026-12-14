@@ -17,6 +17,7 @@ public sealed class AutomationRegistry : IDisposable
     private const int MaxJobs = 64;
     private const int MaxResultBytes = 4 * 1024 * 1024;
     private static readonly JsonElement Empty = JsonSerializer.SerializeToElement(new { });
+    internal Remote.PhoneExtras? PhoneExtras { get; set; }
     public AutomationAccessController? Access { get; set; }
     public Action<AutomationCallAudit>? Audit { get; set; }
 
@@ -39,6 +40,7 @@ public sealed class AutomationRegistry : IDisposable
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public Task<JsonElement> Work { get; set; } = null!;
         public string OwnerId { get; } = principal.Id;
+        public bool PrivateCredential { get; } = principal.Phone != null && name == "credentials_manage";
         public AutomationToolDefinition Definition { get; } = definition;
         public JsonElement Arguments { get; } = arguments;
         public volatile bool AwaitingApproval;
@@ -89,7 +91,8 @@ public sealed class AutomationRegistry : IDisposable
     {
         var name = state.Name; var arguments = state.Arguments; var principal = state.Principal;
         if (arguments.ValueKind != JsonValueKind.Object) throw new ArgumentException("arguments must be an object");
-        var definition = JobTools.FirstOrDefault(tool => tool.Name == name) ??
+        var phoneTool = principal.Phone != null ? Remote.PhoneRequests.Catalog.FirstOrDefault(t=>t.Name == name) : null;
+        var definition = phoneTool ?? JobTools.FirstOrDefault(tool => tool.Name == name) ??
             (_tools.TryGetValue(name, out var known) ? known.Tool : throw new KeyNotFoundException("Unknown tool"));
         AutomationSchema.Validate(definition.InputSchema, arguments);
         var risk = Access?.Authorize(principal, definition, arguments);
@@ -99,13 +102,14 @@ public sealed class AutomationRegistry : IDisposable
         {
             var id = arguments.GetProperty("jobId").GetString() ?? "";
             if (!_jobs.TryGetValue(id, out var existing) || existing.OwnerId != principal.Id) throw new KeyNotFoundException("Unknown or expired jobId");
+            if (existing.PrivateCredential) throw new AutomationDeniedException("Credential responses are delivered only to the original call.");
             // A reduced scope cannot retrieve an earlier secret-bearing result under its old permissions.
             if (name == "app.jobs_get") Access?.Authorize(principal, existing.Definition, existing.Arguments);
             if (name == "app.jobs_cancel" && !existing.Work.IsCompleted)
                 try { existing.Cancellation.Cancel(); } catch (ObjectDisposedException) { /* Completed and expired concurrently. */ }
             return Snapshot(existing, name == "app.jobs_get");
         }
-        var entry = _tools[name];
+        var entry = phoneTool == null ? _tools[name] : (Tool:phoneTool, Module:(IAutomationModule)new Remote.PhoneRequests(Access!.Approvals, PhoneExtras));
         var needsApproval = risk != null && Access?.RequiresApproval(principal, risk) == true;
         Job job;
         lock (_jobLock)
@@ -143,12 +147,23 @@ public sealed class AutomationRegistry : IDisposable
                     {
                         if (entry.Module is IAutomationApprovalBinding binding)
                             boundCall = await binding.BindApprovalAsync(name, copy, job.Cancellation.Token).ConfigureAwait(false);
+                        if (name == "extractor.start" && principal.Phone is { } device)
+                            await ExtractorAutomation.ValidatePaths(boundCall,device,job.Cancellation.Token).ConfigureAwait(false);
                         if ((name == "ui.invoke" && risk.Destructive || name is "installer.start" or "extractor.start" or "extractor.settings" or "config_patch") && boundCall == null)
                             throw new AutomationDeniedException("The mutable operation target could not be bound for local approval.", "approval_denied");
                         bool approved;
                         var targetName = (entry.Module as IAutomationTargetDescription)?.ApprovalTargetName(name, copy);
                         var description = access.DescribeApproval(name, copy, reason, targetName) + (boundCall == null ? "" : "\n" + boundCall.Description);
-                        try { approved = await access.Approvals.RequestAsync(principal, name, description, access.ApprovalTimeout, job.Cancellation.Token).ConfigureAwait(false); }
+                        try {
+                            if (principal.Phone is { Limited: false } phone)
+                            {
+                                approved = await phone.Approve(name, copy, description, job.Cancellation.Token).ConfigureAwait(false);
+                                if (approved) Record(state, "phone-approved", job.Id);
+                            }
+                            else approved = await access.Approvals.RequestAsync(principal, name, description, access.ApprovalTimeout, job.Cancellation.Token,
+                                mobileReview: principal.Phone == null && !AutomationRiskPolicy.ChangesLegacyAuthority(name,copy)
+                                    && Remote.PhoneGrant.Supported(name)).ConfigureAwait(false);
+                        }
                         finally { job.AwaitingApproval = false; }
                         job.Cancellation.Token.ThrowIfCancellationRequested();
                         if (!approved) throw new AutomationDeniedException("Local approval was denied, unavailable or timed out.", "approval_denied");
@@ -157,6 +172,8 @@ public sealed class AutomationRegistry : IDisposable
                         job.Running = true;
                     }
                     Access?.Authorize(principal, definition, copy); // Revocation/expiry while awaiting approval takes effect.
+                    if (name == "extractor.start" && principal.Phone is { } caller)
+                        await ExtractorAutomation.ValidatePaths(boundCall,caller,job.Cancellation.Token).ConfigureAwait(false);
                     // B11 recognizes this stable human actor. Client/call correlation belongs
                     // in the call ledger, not AuditRef (which identifies an AI revert).
                     using var attribution = GlDrive.Config.ConfigWriteScope.Begin("mcp:" + name);
@@ -174,7 +191,8 @@ public sealed class AutomationRegistry : IDisposable
                     job.Denied |= ex is AutomationDeniedException;
                     if (ex is AutomationDeniedException denial) job.DenialCode = denial.Code;
                     Record(state, job.Denied ? "denied" : ex is OperationCanceledException ? "cancelled" : "failed", job.Id);
-                    Serilog.Log.Debug(ex, "Automation operation {Operation} failed", name);
+                    if (principal.Phone == null) Serilog.Log.Debug(ex, "Automation operation {Operation} failed", name);
+                    else Serilog.Log.Debug("Phone operation {Operation} failed ({Kind})", name, ex.GetType().Name);
                     throw;
                 }
                 finally
@@ -186,6 +204,11 @@ public sealed class AutomationRegistry : IDisposable
             _jobs[job.Id] = job;
             _ = job.Work.ContinueWith(failed => _ = failed.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        if (job.PrivateCredential)
+        {
+            try { return await job.Work.WaitAsync(requestCancellation); }
+            finally { _ = job.Work.ContinueWith(_ => Remove(job), TaskScheduler.Default); }
         }
         Task inlineDelay;
         using (ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow())
