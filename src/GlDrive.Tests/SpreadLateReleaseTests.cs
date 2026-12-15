@@ -10,6 +10,19 @@ namespace GlDrive.Tests;
 public sealed class SpreadLateReleaseTests
 {
     [Fact]
+    public async Task Unanswered_scan_and_arrived_files_do_not_consume_empty_source_retries()
+    {
+        await using var fixture = new Fixture();
+        Assert.False(fixture.Job.TryDeferEmptySource(CancellationToken.None));
+        typeof(SpreadJob).GetField("_sourceScanSucceeded", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(fixture.Job, true);
+        fixture.Observe("source", "first.bin");
+        Assert.False(fixture.Job.TryDeferEmptySource(CancellationToken.None));
+        Assert.Equal(SpreadJobState.Running, fixture.Job.State);
+        Assert.NotNull(fixture.NextTransfer());
+    }
+
+    [Fact]
     public async Task Existing_partial_sites_are_receivers_and_late_volume_reopens_completion()
     {
         await using var fixture = new Fixture();

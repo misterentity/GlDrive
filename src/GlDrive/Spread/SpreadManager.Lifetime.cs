@@ -76,7 +76,11 @@ public partial class SpreadManager
         if (job.State == SpreadJobState.Waiting)
             return request.Defer(now, job.WaitReason ?? "Waiting for remaining release files",
                 job.WaitingForIncompleteRelease, job.Sites.Values.Any(s => s.BytesTransferred > 0))
-                with { CompleteSitesBeforeReconnect = job.CompleteSitesBeforeReconnect };
+                with
+                {
+                    CompleteSitesBeforeReconnect = job.CompleteSitesBeforeReconnect,
+                    SourceProbeRetries = request.SourceProbeRetries + (job.WaitingForFirstFile ? 1 : 0)
+                };
         if (job.State == SpreadJobState.Stopped && request.Partial?.HasLandedPayload == true
             && RaceLifetimePolicy.CanResume(job.StopReason, request.ResumeCount, deadline, now))
             return request with

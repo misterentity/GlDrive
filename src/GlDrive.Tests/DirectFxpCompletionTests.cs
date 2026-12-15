@@ -70,7 +70,8 @@ public sealed class DirectFxpCompletionTests
 
         Assert.Equal(sourceTimesOut ? 0 : 1, destinationReads);
         Assert.Equal(TransferState.Error, transfer.State);
-        Assert.Equal("Transfer timed out", transfer.ErrorMessage);
+        var side = sourceTimesOut ? "source" : "destination";
+        Assert.Equal($"Transfer timed out awaiting {side} completion (shared deadline 30s)", transfer.ErrorMessage);
         Assert.Equal(FxpFaultSide.None, transfer.FaultSide);
     }
 

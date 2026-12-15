@@ -1022,6 +1022,22 @@ static async Task CheckIncompleteRaceRecovery(FtpClientFactory factory, string f
     var second = new byte[] { 4, 5, 6 };
     string LocalRelease(ServerConfig server) =>
         Path.Combine(fixtureRoot, "data", server.SpreadSite.Sections["TV"].TrimStart('/'), release);
+    SpreadJob NewJob() => new("TV", release, SpreadMode.Race,
+        new SpreadConfig { CompletionRefreshIntervalSeconds = 1 },
+        new() { [source.Id] = racePool, [receiver.Id] = racePool },
+        new() { [source.Id] = racePool, [receiver.Id] = racePool },
+        new() { [source.Id] = source, [receiver.Id] = receiver }, new SpeedTracker(), new SkiplistEvaluator());
+    Directory.CreateDirectory(LocalRelease(source));
+    using (var job = NewJob())
+    {
+        var errors = 0;
+        job.Error += (_, _) => errors++;
+        await job.RunAsync().WaitAsync(TimeSpan.FromSeconds(20), ct);
+        Check(job.State == SpreadJobState.Waiting && job.WaitingForFirstFile && errors == 0 && job.LastError == null,
+            "an empty announced source releases its slot before the inactivity timeout");
+        Check(!Directory.Exists(LocalRelease(receiver)),
+            "waiting for the first file does not create a destination");
+    }
     foreach (var server in new[] { source, receiver })
     {
         var path = LocalRelease(server);
@@ -1032,11 +1048,6 @@ static async Task CheckIncompleteRaceRecovery(FtpClientFactory factory, string f
             $"first.bin {System.IO.Hashing.Crc32.HashToUInt32(first):X8}\n" +
             $"second.bin {System.IO.Hashing.Crc32.HashToUInt32(second):X8}\n");
     }
-    SpreadJob NewJob() => new("TV", release, SpreadMode.Race,
-        new SpreadConfig { CompletionRefreshIntervalSeconds = 1 },
-        new() { [source.Id] = racePool, [receiver.Id] = racePool },
-        new() { [source.Id] = racePool, [receiver.Id] = racePool },
-        new() { [source.Id] = source, [receiver.Id] = receiver }, new SpeedTracker(), new SkiplistEvaluator());
     using (var job = NewJob())
     {
         var errors = 0;

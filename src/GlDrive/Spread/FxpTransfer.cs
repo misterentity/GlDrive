@@ -1120,14 +1120,14 @@ public class FxpTransfer
         // Source sends 226 when RETR is done
         var srcReply = await readSource(deadline, ct);
         ct.ThrowIfCancellationRequested();
-        if (srcReply is null) return TimedOut();
+        if (srcReply is null) return TimedOut("source", deadline);
 
         // Dest sends 226 when STOR is done
         var remaining = deadline - sw.Elapsed;
-        if (remaining <= TimeSpan.Zero) return TimedOut();
+        if (remaining <= TimeSpan.Zero) return TimedOut("destination", deadline);
         var dstReply = await readDestination(remaining, ct);
         ct.ThrowIfCancellationRequested();
-        if (dstReply is null) return TimedOut();
+        if (dstReply is null) return TimedOut("destination", deadline);
 
         // Drain both replies before judging their result. Direct FXP has no local
         // byte-count proof: a refusal or aborted transfer must not credit ownership
@@ -1143,10 +1143,10 @@ public class FxpTransfer
         return true;
     }
 
-    private bool TimedOut()
+    private bool TimedOut(string pendingSide, TimeSpan deadline)
     {
         SetState(TransferState.Error);
-        ErrorMessage = "Transfer timed out";
+        ErrorMessage = $"Transfer timed out awaiting {pendingSide} completion (shared deadline {deadline.TotalSeconds:F0}s)";
         return false;
     }
 

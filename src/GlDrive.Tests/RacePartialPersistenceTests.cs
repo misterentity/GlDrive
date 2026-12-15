@@ -143,6 +143,61 @@ public sealed class RacePartialPersistenceTests : IDisposable
         Assert.Null(manager.NextRequest(spent, job, _now, false, true));
     }
 
+    private static SpreadJob EmptySourceJob(PersistedRace request)
+    {
+        var job = new SpreadJob(request.Section, request.ReleaseName, request.Mode, new SpreadConfig(),
+            new(), new(), new(), new SpeedTracker(), new SkiplistEvaluator());
+        job.RestorePartial(request);
+        typeof(SpreadJob).GetField("_sourceScanSucceeded", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(job, true);
+        return job;
+    }
+
+    [Fact]
+    public void Empty_source_requeues_with_backoff_and_expires_after_persisted_probe_budget()
+    {
+        using var manager = new SpreadManager(new AppConfig(), _directory);
+        var store = new RaceQueueStore(Path.Combine(_directory, "empty.json"));
+        var original = RaceLifetimePolicyTests.Request() with { QueuedAtUtc = _now };
+        var request = original;
+        var now = _now;
+        for (var attempt = 1; attempt <= RaceLifetimePolicy.MaxSourceProbeRetries; attempt++)
+        {
+            using var job = EmptySourceJob(request);
+            Assert.True(job.TryDeferEmptySource(CancellationToken.None));
+            Assert.Equal(SpreadJobState.Waiting, job.State);
+            Assert.Null(job.LastError);
+            Assert.False(job.WaitingForIncompleteRelease);
+            Assert.Null(manager.NextRequest(request, job, now, false, false));
+            var next = Assert.IsType<PersistedRace>(manager.NextRequest(request, job, now, false, true));
+            Assert.True(store.Save(() => [next]));
+            request = Assert.Single(store.Load());
+            Assert.Equal(original.RequestId, request.RequestId);
+            Assert.Equal(original.QueuedAtUtc, request.QueuedAtUtc);
+            Assert.Equal(original.KnownSourcePath, request.KnownSourcePath);
+            Assert.Equal(attempt, request.SourceProbeRetries);
+            Assert.False(request.KeepUntilAvailable);
+            Assert.Equal(now.AddSeconds(Math.Min(300, 30 * Math.Pow(2, attempt - 1))), request.NextProbeAtUtc);
+            now = request.NextProbeAtUtc!.Value;
+        }
+
+        using var exhausted = EmptySourceJob(request);
+        Assert.True(exhausted.TryDeferEmptySource(CancellationToken.None));
+        Assert.Equal(SpreadJobState.Failed, exhausted.State);
+        Assert.Equal("source-empty", SpreadJob.ClassifyFailure(exhausted.LastError));
+        Assert.Null(manager.NextRequest(request, exhausted, now, false, true));
+    }
+
+    [Fact]
+    public void Empty_source_does_not_override_cancellation_or_owned_partial_recovery()
+    {
+        using var owned = EmptySourceJob(Request());
+        Assert.False(owned.TryDeferEmptySource(CancellationToken.None));
+        using var job = EmptySourceJob(RaceLifetimePolicyTests.Request());
+        Assert.Throws<OperationCanceledException>(() => job.TryDeferEmptySource(new CancellationToken(true)));
+        Assert.False(job.WaitingForFirstFile);
+    }
+
     [Fact]
     public void Source_probe_retry_budget_survives_the_queue_store()
     {

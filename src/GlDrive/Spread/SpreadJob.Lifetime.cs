@@ -22,6 +22,7 @@ public partial class SpreadJob
     internal void RestorePartial(PersistedRace request)
     {
         ResumeCount = request.ResumeCount;
+        _sourceProbeRetries = request.SourceProbeRetries;
         _cleanupOnly = request.CleanupOnly;
         if (_cleanupOnly && Enum.TryParse<RaceStopReason>(request.StopReason, out var reason)) StopReason = reason;
         _partial = request.Partial?.Copy() ?? new();

@@ -72,6 +72,8 @@ public partial class SpreadJob : IDisposable
     public string? WaitReason { get; private set; }
     internal string[] CompleteSitesBeforeReconnect { get; private set; } = [];
     internal bool WaitingForIncompleteRelease { get; private set; }
+    internal bool WaitingForFirstFile { get; private set; }
+    private int _sourceProbeRetries;
     private Task? _sfvParseTask;
 
     // True once ANY source listing has completed (even with 0 files). While false,
@@ -1217,9 +1219,16 @@ public partial class SpreadJob : IDisposable
                         return;
                     }
 
+                    // Check completion before sampling inventory so a late LIST cannot
+                    // introduce a missing-file marker between the two checks.
+                    var scanFinished = _backgroundScan is { IsCompletedSuccessfully: true };
                     var waitingForRelease = HasPendingReleaseInventory();
                     var waitingForAnnounce = HasUnverifiedAnnounceSources();
                     var poolsUnavailable = sitePaths.Keys.Any(id => ResolveSpreadPool(id) == null || IsScanAdmissionDeferred(id));
+                    if (activeCount == 0 && !waitingForRelease && !waitingForAnnounce && !poolsUnavailable
+                        && scanFinished && TryDeferEmptySource(token))
+                        return;
+
                     var done = !waitingForRelease && !waitingForAnnounce && !poolsUnavailable && (_spreadConfig.WaitForDestinationComplete
                         ? AllDestinationsTerminal(sitePaths)
                         : IsJobComplete());
@@ -2540,6 +2549,30 @@ public partial class SpreadJob : IDisposable
             if (now - _lastDeliveryAt >= ParkEvidenceWait) return false;
             return _deliveryEpoch.Any(kv => _appliedListingEpoch.GetValueOrDefault(kv.Key, -1) < kv.Value);
         }
+    }
+
+    // A directory can be announced before its first file. A successful empty LIST
+    // is not evidence of a partial release (which would bypass the queue TTL).
+    // Use the bounded source probes, leaving owned partials to their own policy.
+    internal bool TryDeferEmptySource(CancellationToken token)
+    {
+        lock (_ownershipLock)
+        {
+            if (!_sourceScanSucceeded || _fileInfos.Count != 0 || _partial.Directories.Count != 0)
+                return false;
+            token.ThrowIfCancellationRequested();
+            if (_sourceProbeRetries < RaceLifetimePolicy.MaxSourceProbeRetries)
+            {
+                WaitingForFirstFile = true;
+                WaitReason = $"Waiting for first release file ({_sourceProbeRetries + 1}/{RaceLifetimePolicy.MaxSourceProbeRetries})";
+                State = SpreadJobState.Waiting;
+            }
+        }
+        if (WaitingForFirstFile)
+            Log.Information("Spread queued: {Reason}: {Release}", WaitReason, ReleaseName);
+        else
+            SetFailed("Source directory still has no eligible files after bounded retries");
+        return true;
     }
 
     internal bool HasPendingReleaseInventory()
@@ -4588,6 +4621,7 @@ public partial class SpreadJob : IDisposable
             || m.Contains("timed out", StringComparison.OrdinalIgnoreCase)
             || m.Contains("transport connection", StringComparison.OrdinalIgnoreCase))
             return "transport";
+        if (m.Contains("Source directory still has no eligible files", StringComparison.OrdinalIgnoreCase)) return "source-empty";
         if (m.Contains("Source scan never succeeded", StringComparison.OrdinalIgnoreCase)) return "source-scan-failed";
         if (m.Contains("All destinations are fill-only", StringComparison.OrdinalIgnoreCase)) return "fill-only";
         if (m.Contains("No activity", StringComparison.OrdinalIgnoreCase)) return "no-activity";
