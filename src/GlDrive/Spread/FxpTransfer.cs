@@ -236,6 +236,7 @@ public class FxpTransfer
     /// </summary>
     public bool WasDupe { get; private set; }
     public bool DestinationUploadPending { get; private set; }
+    internal bool DirectCompletionTimedOut { get; private set; }
 
     /// <summary>
     /// Optional callback invoked just before STOR to create destination directories.
@@ -1145,6 +1146,7 @@ public class FxpTransfer
 
     private bool TimedOut(string pendingSide, TimeSpan deadline)
     {
+        DirectCompletionTimedOut = true;
         SetState(TransferState.Error);
         ErrorMessage = $"Transfer timed out awaiting {pendingSide} completion (shared deadline {deadline.TotalSeconds:F0}s)";
         return false;

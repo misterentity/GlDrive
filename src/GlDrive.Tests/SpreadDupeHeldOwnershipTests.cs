@@ -21,6 +21,85 @@ public sealed class SpreadDupeHeldOwnershipTests
 {
     private const string Sample = "Sample/release-sample.mkv";
 
+    private static async Task<FxpTransfer> TimeoutAsync(bool source)
+    {
+        var transfer = new FxpTransfer();
+        Assert.False(await transfer.CompleteDirectAsync(72,
+            (_, _) => Task.FromResult<FluentFTP.FtpReply?>(source ? null : new FluentFTP.FtpReply { Code = "226" }),
+            (_, _) => Task.FromResult<FluentFTP.FtpReply?>(null), CancellationToken.None));
+        return transfer;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Missing_completion_holds_the_file_across_sources_but_keeps_other_routes_open(bool source)
+    {
+        await using var fixture = new Fixture(includeThirdSite: true);
+        fixture.Observe("source", 0, (Sample, 100), ("other.bin", 12));
+        fixture.Observe("third", 0, (Sample, 100), ("other.bin", 12));
+        fixture.Observe("destination", 0, (Sample, 40));
+        var timeout = await TimeoutAsync(source);
+        var now = DateTime.UtcNow.AddMinutes(1); // Keep the short route hold active on slow CI runners.
+
+        Assert.True(fixture.Job.RecordTransferFailure(timeout, Sample, "source", "destination", now));
+        Assert.True(Field<bool>(fixture.Job, "_forceScan"));
+        Assert.False(fixture.Owns("destination", Sample));
+        Assert.Equal(1, Field<Dictionary<(string, string, string), int>>(fixture.Job, "_failureCounts")[(Sample, "source", "destination")]);
+        Assert.Empty(Field<Dictionary<string, DateTime>>(fixture.Job, "_destRetryAt"));
+        Assert.Equal(now.AddSeconds(3), Invoke(fixture.Job, "NextBackoffExpiry"));
+        var next = fixture.NextTransfer()!.Value;
+        Assert.Equal(("third", "destination", "other.bin"), (next.srcId, next.dstId, next.file.Name));
+        fixture.Observe("destination", 1, (Sample, 40), ("other.bin", 12));
+        Assert.Null(fixture.NextTransfer());
+        var holds = Field<Dictionary<(string, string), DateTime>>(fixture.Job, "_uploadRetryAt");
+        Assert.Equal(now.AddSeconds(30), holds[(Sample.ToUpperInvariant(), "destination")]);
+        holds[(Sample, "destination")] = DateTime.UtcNow.AddSeconds(-1);
+        Assert.Equal(Sample, fixture.NextTransfer()!.Value.file.Name);
+        fixture.Observe("destination", 2, (Sample, 100), ("other.bin", 12));
+        Assert.True(fixture.Owns("destination", Sample));
+        Assert.Null(fixture.NextTransfer());
+    }
+
+    [Fact]
+    public async Task Concurrent_timeouts_share_a_rung_and_repeated_stalls_remain_bounded()
+    {
+        await using var fixture = new Fixture();
+        var timeout = await TimeoutAsync(true);
+        var start = DateTime.UtcNow;
+        var routes = Field<Dictionary<(string, string), (int Count, DateTime RetryAt)>>(fixture.Job, "_completionBackoff");
+        foreach (var (second, delay) in new[] { (0, 3), (1, 2), (3, 10), (13, 30), (43, 120), (163, 120) })
+        {
+            var now = start.AddSeconds(second);
+            Assert.True(fixture.Job.RecordTransferFailure(timeout, $"file{second}", "source", "destination", now));
+            Assert.Equal(now.AddSeconds(delay), routes[("source", "destination")].RetryAt);
+        }
+        Assert.Empty(Field<Dictionary<string, int>>(fixture.Job, "_destFailureCount"));
+    }
+
+    [Fact]
+    public async Task Other_failures_still_reach_normal_protocol_failure_handling()
+    {
+        await using var fixture = new Fixture();
+        Assert.False(fixture.Job.RecordTransferFailure(new FxpTransfer(), Sample, "source", "destination", DateTime.UtcNow));
+        Assert.Null(Invoke(fixture.Job, "NextBackoffExpiry"));
+        Assert.Single(Field<Dictionary<(string, string, string), int>>(fixture.Job, "_failureCounts"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retry_caps_survive_a_listing_with_different_filename_case(bool pairCap)
+    {
+        await using var fixture = new Fixture();
+        fixture.Observe("source", 0, (Sample, 100));
+        var failures = Field<Dictionary<(string, string, string), int>>(fixture.Job, "_failureCounts");
+        failures[(Sample.ToUpperInvariant(), "source", "destination")] = pairCap ? 4 : 3;
+        if (!pairCap) failures[(Sample.ToLowerInvariant(), "other", "destination")] = 4;
+
+        Assert.Null(fixture.NextTransfer());
+    }
+
     [Fact]
     public async Task In_progress_upload_parks_only_its_destination_until_retry_or_full_listing()
     {

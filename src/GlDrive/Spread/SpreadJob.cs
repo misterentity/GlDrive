@@ -158,6 +158,8 @@ public partial class SpreadJob : IDisposable
         new(new FileDstTupleComparer());
     private readonly Dictionary<(string fileName, string dstId), DateTime> _uploadRetryAt =
         new(new FileDstTupleComparer());
+    private static readonly TimeSpan UploadRecheckDelay = TimeSpan.FromSeconds(30);
+    private readonly Dictionary<(string src, string dst), (int Count, DateTime RetryAt)> _completionBackoff = new();
     // Latest confirmed delivery per destination, and the epoch the latest applied listing
     // of each site started at. A listing that started before a delivery cannot have seen
     // it, nor the zipscript stub/progress marker that delivery cleared.
@@ -1383,6 +1385,7 @@ public partial class SpreadJob : IDisposable
                             {
                                 _destFailureCount.Clear();
                                 _destRetryAt.Clear();
+                                _completionBackoff.Clear();
                             }
                             _forceScan = true;
                             lastActivity = DateTime.UtcNow;
@@ -2627,7 +2630,7 @@ public partial class SpreadJob : IDisposable
         Dictionary<(string, string, string), int> failureSnapshot;
         lock (_failureLock)
         {
-            failureSnapshot = new(_failureCounts);
+            failureSnapshot = new(_failureCounts, _failureCounts.Comparer);
         }
 
         SpreadFileInfo? bestFile = null;
@@ -2759,6 +2762,8 @@ public partial class SpreadJob : IDisposable
 
                         if (_uploadRetryAt.GetValueOrDefault((fileName, dstId)) > now)
                         { skippedBackoff++; continue; }
+                        if (_completionBackoff.GetValueOrDefault((srcId, dstId)).RetryAt > now)
+                        { skippedBackoff++; continue; }
 
                         // Per-destination backoff. The dest recently failed and
                         // is parked until retryAt; MaxValue means dropped from
@@ -2838,7 +2843,8 @@ public partial class SpreadJob : IDisposable
                         var fileTotalFails = 0;
                         foreach (var kv in failureSnapshot)
                         {
-                            if (kv.Key.Item1 == fileName) fileTotalFails += kv.Value;
+                            if (string.Equals(kv.Key.Item1, fileName, StringComparison.OrdinalIgnoreCase))
+                                fileTotalFails += kv.Value;
                         }
                         if (CandidatePredicates.FileRetryCapped(fileTotalFails))
                         { skippedFailures++; continue; }
@@ -3048,7 +3054,7 @@ public partial class SpreadJob : IDisposable
             if (transfer.DestinationUploadPending)
             {
                 lock (_ownershipLock)
-                    _uploadRetryAt[(file.Name, dstId)] = DateTime.UtcNow.AddSeconds(30);
+                    _uploadRetryAt[(file.Name, dstId)] = DateTime.UtcNow + UploadRecheckDelay;
                 _forceScan = true;
                 return;
             }
@@ -3075,6 +3081,7 @@ public partial class SpreadJob : IDisposable
                 lock (_ownershipLock)
                 {
                     _confirmedSends.Record(file.Name, dstId, file.Size);
+                    if (!transfer.WasDupe) _completionBackoff.Remove((srcId, dstId));
                     CreditDeliveryNoLock(file.Name, file.Size, dstId, transfer.WasDupe);
                 }
                 RecordUploadedFile(dstId, dstBasePath, file.Name, file.Size, transfer.WasDupe);
@@ -3121,14 +3128,10 @@ public partial class SpreadJob : IDisposable
                 ApplyPoisonAttribution(transfer, srcConn, dstConn);
                 LastError = "Direct FXP failed. Relay is disabled for races. " + transfer.ErrorMessage;
 
-                lock (_failureLock)
-                {
-                    var failKey = (file.Name, srcId, dstId);
-                    _failureCounts.TryGetValue(failKey, out var count);
-                    _failureCounts[failKey] = count + 1;
-                }
                 Log.Warning("FXP failed: {File} ({Src} -> {Dst}): {Error}", file.Name,
                     _serverConfigs[srcId].Name, _serverConfigs[dstId].Name, transfer.ErrorMessage);
+                if (RecordTransferFailure(transfer, file.Name, srcId, dstId, DateTime.UtcNow))
+                    return;
 
                 // Permanent UPLOAD denial (STOR 553 "no upload rights" /
                 // path-filter)? The account can't write to this dest tree at all
@@ -3801,6 +3804,39 @@ public partial class SpreadJob : IDisposable
     private static bool IsMkdError(string? errorMessage)
         => MkdFailureClassifier.IsMkdError(errorMessage);
 
+    // Both peers accepted the data commands. A missing final reply cannot tell
+    // us which peer stalled, or whether STOR is still writing. Count the failure
+    // but hold this file across all sources and back off only the affected route.
+    internal bool RecordTransferFailure(FxpTransfer transfer, string file, string srcId, string dstId, DateTime now)
+    {
+        lock (_failureLock)
+        {
+            var key = (file, srcId, dstId);
+            _failureCounts[key] = _failureCounts.GetValueOrDefault(key) + 1;
+        }
+        if (!transfer.DirectCompletionTimedOut) return false;
+
+        DateTime retryAt;
+        lock (_ownershipLock)
+        {
+            _uploadRetryAt[(file, dstId)] = now + UploadRecheckDelay;
+            var route = (srcId, dstId);
+            var prior = _completionBackoff.GetValueOrDefault(route);
+            // Concurrent timeouts share a rung. Never drop a destination on
+            // ambiguous evidence. File, pair and overall race limits still apply.
+            if (prior.RetryAt <= now)
+            {
+                int count = Math.Min(prior.Count + 1, BackoffLadder.Length);
+                _completionBackoff[route] = (count, now + BackoffLadder[count - 1]);
+            }
+            retryAt = _completionBackoff[route].RetryAt;
+        }
+        _forceScan = true;
+        Log.Information("Spread: rechecking {File} after missing FXP completion, holding upload for {Hold}s and route {Src} -> {Dst} for {Wait:F1}s",
+            file, UploadRecheckDelay.TotalSeconds, srcId, dstId, (retryAt - now).TotalSeconds);
+        return true;
+    }
+
     /// <summary>
     /// Record a failure for a destination and park it on the backoff ladder.
     /// Each failure picks the next step (3s → 10s → 30s → 2min); one past the
@@ -3910,7 +3946,8 @@ public partial class SpreadJob : IDisposable
         {
             DateTime? earliest = null;
             var now = DateTime.UtcNow;
-            foreach (var at in _destRetryAt.Values.Concat(_poolRetryAt.Values).Concat(_uploadRetryAt.Values))
+            foreach (var at in _destRetryAt.Values.Concat(_poolRetryAt.Values).Concat(_uploadRetryAt.Values)
+                         .Concat(_completionBackoff.Values.Select(entry => entry.RetryAt)))
             {
                 if (at == DateTime.MaxValue || at <= now) continue; // dropped or already eligible
                 if (earliest == null || at < earliest) earliest = at;
