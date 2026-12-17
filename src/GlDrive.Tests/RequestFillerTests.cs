@@ -23,12 +23,14 @@ public class RequestFillerTests
         public readonly List<(string Channel, string Text)> Irc = [];
         public readonly List<string> SiteCommands = [];
         public bool Pending;
+        public bool Connected = true;
         public int Listings;
         public int Searches;
 
         public RequestFiller Create(RequestFillerConfig? config = null) => new("sitea",
             config ?? new RequestFillerConfig { Enabled = true }, new RequestFillerHost
             {
+                CanListRequests = () => Connected,
                 FindSource = (_, _) => { Searches++; return Task.FromResult(Source); },
                 ListDirectories = (_, _) => { Listings++; return Task.FromResult<IReadOnlyList<string>?>(Listing); },
                 StartFill = (section, release, sourceId, sourcePath, destination) =>
@@ -55,6 +57,22 @@ public class RequestFillerTests
         for (var i = 0; i < 200 && filler.Requests.Any(r => r.State == RequestState.Open && r.SearchAttempts == 0); i++)
             await Task.Delay(5);
         await filler.PumpAsync();
+    }
+
+    [Fact]
+    public async Task Offline_requests_keep_irc_filtering_and_can_list_immediately_on_reconnect()
+    {
+        var f = new Fixture { Connected = false };
+        using var filler = f.Create();
+        Assert.True(filler.IsRequestTraffic(Requested));
+        filler.OnMessage("#chan1", Bot(Requested));
+        await filler.PumpAsync();
+        Assert.Equal(0, f.Listings);
+        Assert.Empty(f.Fills);
+        f.Connected = true;
+        await filler.PumpAsync();
+        Assert.Equal(1, f.Listings);
+        Assert.Single(f.Fills);
     }
 
     [Fact]

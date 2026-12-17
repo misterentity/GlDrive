@@ -125,6 +125,7 @@ public sealed class RemoteAccessTests : IDisposable
     }
 
     [Theory]
+    [InlineData("companion.storage","{}")]
     [InlineData("companion.overview","{}")]
     [InlineData("companion.browse","""{"path":"","kind":"folder","offset":0,"query":""}""")]
     [InlineData("companion.chat","""{"query":"Test"}""")]
@@ -329,6 +330,51 @@ public sealed class RemoteAccessTests : IDisposable
             });
         }
     }
+    [Fact]
+    public async Task PhoneStorageReturnsDriveGrowthThroughTheAuthorizedDispatcher()
+    {
+        using var broker = new AutomationApprovalBroker();
+        using var registry = new AutomationRegistry { Access = new(new(), broker), PhoneExtras = new(new(), null!,
+            () => [new StorageHistory.Trend("T:", 1000, 200, 20, 10, 48, "about 10 days to full")]) };
+        var state = new RemoteState(PathName);
+        state.Configure(new(true));
+        var hash = new byte[32];
+        var device = state.Authenticate(Auth(state.CreateOffer(["test"], false).Link, hash), hash, "addr");
+        var grant = new PhoneGrant(device, state, [], default, (_, _, _, _) => Task.FromResult(false));
+        var args = JsonSerializer.SerializeToElement(new { });
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => registry.CallAsync("companion.storage", args, default));
+        var result = Assert.IsType<JsonElement>(await registry.CallAsync("companion.storage", args, default, grant.Principal));
+        var drives = result.GetProperty("drives");
+        Assert.Equal(JsonValueKind.Array, drives.ValueKind);
+        Assert.Equal(1, drives.GetArrayLength());
+        Assert.Equal(10, drives[0].GetProperty("daysLeft").GetDouble());
+        foreach (var drive in drives.EnumerateArray())
+        {
+            Assert.False(string.IsNullOrEmpty(drive.GetProperty("name").GetString()));
+            Assert.True(drive.GetProperty("total").GetInt64() >= drive.GetProperty("free").GetInt64());
+            Assert.False(string.IsNullOrEmpty(drive.GetProperty("summary").GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task Phone_catalog_offers_automatic_lookup_only_after_explicit_inventory_refresh()
+    {
+        var library = new LibraryAutomation(new(), _ => null);
+        using var registry = new AutomationRegistry(library);
+        var state = new RemoteState(PathName);
+        state.Configure(new(true));
+        var hash = new byte[32];
+        var device = state.Authenticate(Auth(state.CreateOffer(["test"], false).Link, hash), hash, "addr");
+        var grant = new PhoneGrant(device, state, [], default, (_, _, _, _) => Task.FromResult(false));
+        Assert.Contains(registry.Tools, t => t.Name == "library.lookup");
+        Assert.DoesNotContain(registry.PhoneTools(grant), t => t.Name == "library.lookup");
+        Assert.Contains(registry.PhoneTools(grant), t => t.Name == "library.index_refresh");
+        await library.ExecuteAsync("library.index_refresh", JsonSerializer.SerializeToElement(new { }), default);
+        Assert.Contains(registry.PhoneTools(grant), t => t.Name == "library.lookup");
+        Assert.NotNull(await library.ExecuteAsync("library.lookup",
+            JsonSerializer.SerializeToElement(new { releaseName = "Example.Movie.2026.1080p" }), default));
+    }
+
     [Fact]
     public async Task ApprovalInboxIsPhoneOnlyAndDecisionsRequireStepUp()
     {

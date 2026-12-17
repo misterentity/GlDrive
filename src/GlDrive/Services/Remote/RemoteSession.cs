@@ -98,7 +98,7 @@ internal sealed class RemoteSession(RemoteHost host, Phone phone, Wire channel, 
                 else if (name == "read") result = new { data = host.Dashboard() };
                 else throw new InvalidDataException();
             } else if (type == "tools") {
-                result = host.Registry.Tools.Concat(PhoneRequests.Catalog).Where(grant.Visible).Select(t=>t.ToProtocol()).ToArray();
+                result = host.Registry.PhoneTools(grant).Select(t=>t.ToProtocol()).ToArray();
             } else if (type is "call" or "job") {
                 var name = type == "job" ? "app.jobs_get" : message.GetProperty("name").GetString()!;
                 var args = message.GetProperty("arguments");

@@ -20,6 +20,7 @@ public sealed class RequestFillerHost
     public required Action<string, string> CancelFill { get; init; }
     public required Func<string, string, Task<bool>> SendIrc { get; init; }
     public required Func<string, CancellationToken, Task<bool>> SendSiteCommand { get; init; }
+    public Func<bool> CanListRequests { get; init; } = () => true;
     public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
 }
 
@@ -193,6 +194,9 @@ public sealed class RequestFiller : IDisposable
             var ct = _cts.Token;
             var now = _host.UtcNow();
             ExpireStaleFills(now);
+            // Keep IRC request recognition active on IRC-only or unmounted
+            // sites. Do not spend a listing interval while FTP is unavailable.
+            if (!_host.CanListRequests()) return;
             // One LIST per round, and only when there is something to act on: the
             // requesting site's main pool may be a single login.
             if (_tracker.DueForSearch(now).Count == 0 && now - _lastReconcileUtc < ReconcileInterval) return;

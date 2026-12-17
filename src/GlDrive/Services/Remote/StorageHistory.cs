@@ -23,7 +23,11 @@ internal static class StorageHistory
         return new(now.Name,now.Total,now.Free,rate,left,points.Length,text);
     }
 
-    internal static Trend[] Read()
+    internal static Trend[] Read() => ReadCore(collect: true);
+    // A read-only phone request must never change the hourly sampling history.
+    internal static Trend[] ReadOnly() => ReadCore(collect: false);
+
+    private static Trend[] ReadCore(bool collect)
     {
         lock(Gate)
         {
@@ -40,7 +44,7 @@ internal static class StorageHistory
                 {
                     if(d.DriveType!=DriveType.Fixed || !d.IsReady) continue;
                     var sample=new Point(d.Name,d.TotalSize,d.AvailableFreeSpace,now);
-                    if(!records.Any(x=>x.Name==sample.Name && x.Total==sample.Total && x.Utc>now.AddHours(-1)))
+                    if(collect && !records.Any(x=>x.Name==sample.Name && x.Total==sample.Total && x.Utc>now.AddHours(-1)))
                     { records.Add(sample); changed=true; }
                     results.Add(Estimate(sample,records));
                 }

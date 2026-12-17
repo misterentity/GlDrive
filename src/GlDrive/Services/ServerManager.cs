@@ -831,6 +831,8 @@ public partial class ServerManager : IDisposable
         return new RequestFiller(serverId, serverConfig.Irc.RequestFiller, new RequestFillerHost
         {
             FindSource = (release, ct) => spread.SearchRequestSource(release, [serverId], ct),
+            CanListRequests = () => _servers.TryGetValue(serverId, out var site)
+                && site.CurrentState == MountState.Connected && site.Ftp != null,
             ListDirectories = async (path, ct) =>
             {
                 if (!_servers.TryGetValue(serverId, out var mount) || mount.Ftp is not { } ftp

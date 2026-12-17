@@ -61,6 +61,17 @@ public sealed class AutomationRegistry : IDisposable
     }
 
     public IReadOnlyList<AutomationToolDefinition> Tools => _tools.Values.Select(t => t.Tool).Concat(JobTools).OrderBy(t => t.Name).ToArray();
+    // The phone automatically looks up a selected release when the operation
+    // is advertised. Never trigger an implicit disk/Plex refresh or report a
+    // missing title when this process has no inventory yet.
+    internal IEnumerable<AutomationToolDefinition> PhoneTools(Remote.PhoneGrant grant)
+    {
+        var waitingForIndex = _tools.TryGetValue("library.lookup", out var lookup)
+            && lookup.Module is LibraryAutomation { HasInventory: false };
+        return Tools.Concat(Remote.PhoneRequests.Catalog)
+            .Where(tool => (!waitingForIndex || tool.Name != "library.lookup") && grant.Visible(tool));
+    }
+
     private static readonly AutomationToolDefinition[] JobTools =
     [
         AutomationToolDefinition.Create("app.jobs", "List recent MCP operations. Long operations return a jobId; inspect app.jobs_get until complete. Jobs expire after 30 minutes or when the app exits.", new { type = "object", properties = new { }, additionalProperties = false }, true),

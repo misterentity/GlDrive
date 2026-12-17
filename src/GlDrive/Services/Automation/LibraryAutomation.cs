@@ -19,6 +19,7 @@ public sealed class LibraryAutomation : IAutomationModule
     private readonly Func<IReadOnlyList<OwnedNukeEntry>>? _nukeWatch;
     private sealed record Inventory(LibraryIndexSnapshot Snapshot, string PlexStatus);
     private Inventory? _inventory;
+    internal bool HasInventory => Volatile.Read(ref _inventory) != null;
 
     public LibraryAutomation(AppConfig config, Func<PlexConfig, PlexClient?>? plex = null, SafeLibraryImporter? importer = null,
         Action<LibraryIndexSnapshot>? indexRefreshed = null, Action<OwnedReleaseObservation>? ownedObserved = null,

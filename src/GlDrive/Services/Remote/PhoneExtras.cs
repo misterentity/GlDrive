@@ -6,7 +6,7 @@ using GlDrive.Services.Automation;
 
 namespace GlDrive.Services.Remote;
 
-internal sealed class PhoneExtras(AppConfig config, ServerManager servers)
+internal sealed class PhoneExtras(AppConfig config, ServerManager servers, Func<StorageHistory.Trend[]>? readStorage = null)
 {
     private readonly Lock carLock = new();
     private Dictionary<DownloadItem,long> sampled = new();
@@ -105,6 +105,8 @@ internal sealed class PhoneExtras(AppConfig config, ServerManager servers)
         }
         switch (operation)
         {
+            case "companion.storage":
+                return new { drives = readStorage?.Invoke() ?? StorageHistory.ReadOnly() };
             case "companion.owned":
                 var release=Value("release");
                 if(release.Length is 0 or >1024) throw new ArgumentException();
