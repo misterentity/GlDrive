@@ -62,7 +62,7 @@ public sealed class RelayProgressCeilingTests
         Assert.Contains("FxpModeDetector.RaceCompletionSeconds(_spreadConfig.TransferTimeoutSeconds, file.Size)",transfer[execute..]);
         Assert.Equal(60,FxpModeDetector.RaceCompletionSeconds(60,1));
         Assert.Equal(100,FxpModeDetector.RaceCompletionSeconds(60,200L<<20));
-        Assert.Equal(150,FxpModeDetector.RaceCompletionSeconds(60,1L<<30));
+        Assert.Equal(300,FxpModeDetector.RaceCompletionSeconds(60,1L<<30));
     }
 
     [Fact]

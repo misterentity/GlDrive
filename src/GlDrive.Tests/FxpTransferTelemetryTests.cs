@@ -23,11 +23,14 @@ public sealed class FxpTransferTelemetryTests
         Assert.Equal(expected, FxpModeDetector.RaceMode(source, destination));
 
     [Fact]
-    public void DirectTimeoutHasAFloorAndStaysBelowExistingCeiling()
+    public void DirectTimeoutAllowsLargeVolumesTimeAtTwoMiBPerSecondWithinABoundedWindow()
     {
         Assert.Equal(60, FxpModeDetector.RaceCompletionSeconds(60, 0));
         Assert.Equal(144, FxpModeDetector.RaceCompletionSeconds(60, 300000000));
-        Assert.Equal(150, FxpModeDetector.RaceCompletionSeconds(60, long.MaxValue));
+        Assert.Equal(167, FxpModeDetector.RaceCompletionSeconds(60, 350000000));
+        Assert.Equal(191, FxpModeDetector.RaceCompletionSeconds(60, 400000000));
+        Assert.Equal(300, FxpModeDetector.RaceCompletionSeconds(60, 850000000));
+        Assert.Equal(300, FxpModeDetector.RaceCompletionSeconds(60, long.MaxValue));
     }
 
     [Fact]

@@ -20,6 +20,85 @@ public sealed class SpreadLoginHoldCollection { }
 public sealed class SpreadLoginHoldTests
 {
     [Theory]
+    [InlineData("relocating")]
+    [InlineData("gone")]
+    [InlineData("route")]
+    [InlineData("upload")]
+    [InlineData("owned")]
+    [InlineData("pool")]
+    [InlineData("destination")]
+    public async Task Waiting_for_gates_does_not_bypass_a_new_hold_or_listing(string change)
+    {
+        await using var fixture = new Fixture();
+        var job = fixture.Job;
+        var file = fixture.NextTransfer()!.Value.file;
+        var gate = new MemoryStream();
+        job.AcquireTransferGates = (_, _, _) =>
+        {
+            var until = DateTime.UtcNow.AddMinutes(1);
+            switch (change)
+            {
+                case "relocating": Field<HashSet<string>>(job, "_sourceMigrationPending").Add("source"); break;
+                case "gone": Field<HashSet<string>>(job, "_sourceMigratedAway").Add("source"); break;
+                case "route": Field<Dictionary<(string, string), (int, DateTime)>>(job, "_completionBackoff")[("source", "destination")] = (1, until); break;
+                case "upload": Field<Dictionary<(string, string), DateTime>>(job, "_uploadRetryAt")[(file.Name.ToUpperInvariant(), "destination")] = until; break;
+                case "owned": fixture.Observe("destination"); break;
+                case "pool": Field<Dictionary<string, DateTime>>(job, "_poolRetryAt")["source"] = until; break;
+                case "destination": Field<Dictionary<string, DateTime>>(job, "_destRetryAt")["destination"] = until; break;
+            }
+            return Task.FromResult<IAsyncDisposable>(gate);
+        };
+        int admissions = 0;
+        DateTime? Hold(FtpLoginAccount account)
+        {
+            Interlocked.Increment(ref admissions);
+            return DateTime.UtcNow.AddMinutes(1);
+        }
+        GuardedFtpLogin.RetryNotBeforeRequested += Hold;
+        try { await fixture.Execute(); }
+        finally { GuardedFtpLogin.RetryNotBeforeRequested -= Hold; }
+
+        Assert.Equal(0, admissions);
+        Assert.False(gate.CanRead);
+        Assert.All(job.Sites.Values, site => Assert.Equal(0, site.ActiveTransfers));
+        Assert.Empty(Field<Dictionary<(string, string, string), int>>(job, "_failureCounts"));
+    }
+
+    [Fact]
+    public async Task Relocation_during_pair_borrow_returns_both_clean_sessions_without_starting_protocol()
+    {
+        await using var destination = new ControlServer();
+        await using var fixture = new Fixture();
+        await fixture.ConnectPeer("source");
+        await fixture.ConnectPeer("destination", destination);
+        var occupied = await fixture.Pools["source"].Borrow();
+        var waiting = fixture.Execute();
+        try
+        {
+            // Source is at capacity. The paired borrow must have begun before
+            // publishing the relocation, so this exercises the second check.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            while (fixture.Pools["destination"].ActiveCount == 0)
+                await Task.Delay(10, timeout.Token);
+            lock (Field<System.Threading.Lock>(fixture.Job, "_ownershipLock"))
+                Field<HashSet<string>>(fixture.Job, "_sourceMigrationPending").Add("source");
+        }
+        finally { await occupied.DisposeAsync(); }
+        await waiting;
+
+        Assert.Empty(Field<Dictionary<(string, string, string), int>>(fixture.Job, "_failureCounts"));
+        Assert.All(fixture.Job.Sites.Values, site => Assert.Equal(0, site.ActiveTransfers));
+        foreach (var pool in new[] { fixture.Pools["source"], fixture.Pools["destination"] })
+        {
+            Assert.Equal(0, pool.ActiveCount);
+            Assert.Equal(0, pool.QuarantineSize);
+            Assert.Equal(1, pool.TotalCreated);
+        }
+        Assert.DoesNotContain(fixture.Server.Commands.Concat(destination.Commands),
+            command => command.StartsWith("RETR ") || command.StartsWith("STOR ") || command is "PASV" or "CPSV");
+    }
+
+    [Theory]
     [InlineData("source")]
     [InlineData("destination")]
     public async Task Held_borrow_parks_only_that_endpoint_preserves_peer_and_resumes_after_deadline(string heldId)
@@ -156,9 +235,9 @@ public sealed class SpreadLoginHoldTests
             Job.ReconcileProgressFromOwnership();
         }
 
-        internal async Task ConnectPeer(string id)
+        internal async Task ConnectPeer(string id, ControlServer? server = null)
         {
-            var client = new AsyncFtpClient("127.0.0.1", "synthetic", "synthetic", Server.Port);
+            var client = new AsyncFtpClient("127.0.0.1", "synthetic", "synthetic", (server ?? Server).Port);
             FtpClientFactory.ApplyOwnerExclusiveConfig(client.Config);
             client.Config.ConnectTimeout = 2000;
             client.Config.ReadTimeout = 2000;

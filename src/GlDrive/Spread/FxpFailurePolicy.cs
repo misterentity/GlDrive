@@ -52,6 +52,16 @@ internal static class FxpFailurePolicy
     internal static TimeSpan TransferCeiling(int transferTimeoutSeconds)
         => TimeSpan.FromSeconds(transferTimeoutSeconds > 0 ? transferTimeoutSeconds * 3 : 180);
 
+    // Gate and borrow waits keep their own original budget. Once protocol
+    // starts, reserve half a timeout for negotiation above the shared reply
+    // window, retaining the existing ceiling for smaller files.
+    internal static TimeSpan RaceTransferCeiling(int configured, long bytes)
+    {
+        int baseline = configured > 0 ? configured : 60;
+        int replies = FxpModeDetector.RaceCompletionSeconds(baseline, bytes);
+        return TimeSpan.FromSeconds(Math.Max(3d * baseline, replies + baseline / 2d));
+    }
+
     internal static TimeSpan RelayTransferDeadline(int transferTimeoutSeconds)
         => TimeSpan.FromSeconds(transferTimeoutSeconds > 0 ? transferTimeoutSeconds * 20 : 1200);
 
@@ -61,12 +71,14 @@ internal static class FxpFailurePolicy
     /// an arbitrary transport cancellation must not be labelled as either timer.
     /// </summary>
     internal static string DescribeTransferDeadline(OperationCanceledException exception,
-        bool transferTokenCancelled, FxpMode mode, long bytesMoved, int transferTimeoutSeconds)
+        bool transferTokenCancelled, FxpMode mode, long bytesMoved, int transferTimeoutSeconds, TimeSpan? raceCeiling = null)
     {
         if (exception is RelayDurationExceededException relay)
             return $"relay duration ceiling {relay.Deadline.TotalSeconds:F0}s";
         if (transferTokenCancelled)
         {
+            // A race observes remote file sizes, which never re-arm its wall clock.
+            if (raceCeiling is { } limit) return $"ceiling {limit.TotalSeconds:0.#}s";
             var kind = CeilingTracksProgress(mode, bytesMoved) ? "no progress for" : "ceiling";
             return $"{kind} {TransferCeiling(transferTimeoutSeconds).TotalSeconds:F0}s";
         }

@@ -18,12 +18,14 @@ public static class FxpModeDetector
         };
 
     // Direct transfers have no local byte stream. Allow a large file time to
-    // finish at 2 MiB/s, reserving setup time within the existing 3x ceiling.
+    // finish at 2 MiB/s. Bound silent peers even for untrusted listing sizes.
+    // At the default timeout the old 150s cap cut off every volume above
+    // 300 MiB before it could finish at that rate.
     internal static int RaceCompletionSeconds(int configured, long bytes)
     {
         int baseline = configured > 0 ? configured : 60;
         return (int)Math.Clamp(Math.Ceiling(bytes / 2097152d), baseline,
-            Math.Min(int.MaxValue, baseline * 2.5));
+            Math.Min(int.MaxValue, baseline * 5d));
     }
 
     public static FxpMode Detect(FtpConnectionPool source, FtpConnectionPool dest)

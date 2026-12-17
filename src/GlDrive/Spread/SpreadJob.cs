@@ -1476,7 +1476,8 @@ public partial class SpreadJob : IDisposable
                         var ceiling = FxpFailurePolicy.TransferCeiling(_spreadConfig.TransferTimeoutSeconds);
                         using var xferTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                         xferTimeout.CancelAfter(ceiling);
-                        await ExecuteTransfer(file, srcId, dstId, sitePaths[dstId], xferTimeout.Token, token, () => xferTimeout.CancelAfter(ceiling));
+                        await ExecuteTransfer(file, srcId, dstId, sitePaths[dstId], xferTimeout.Token, token, () => xferTimeout.CancelAfter(
+                            FxpFailurePolicy.RaceTransferCeiling(_spreadConfig.TransferTimeoutSeconds, file.Size)));
                     }, token);
                 }
 
@@ -2907,6 +2908,26 @@ public partial class SpreadJob : IDisposable
         new(p.IsInCooldown, p.IsExhausted, p.TotalCreated, p.ActiveCount, p.EffectiveMaxSize,
             p.IsInLoginGateBackoff, p.IsHostUnreachable);
 
+    // A candidate can wait behind another transfer for tens of seconds.
+    // Recheck after each wait, before spending logins or sending commands.
+    // This task already owns the file's in-flight slot.
+    private bool CanStartQueuedTransfer(SpreadFileInfo file, string srcId, string dstId)
+    {
+        lock (_ownershipLock)
+        {
+            var now = DateTime.UtcNow;
+            return !_sourceMigrationPending.Contains(srcId) && !_sourceMigratedAway.Contains(srcId)
+                && !_sourceCreditDenied.Contains(srcId) && !_dupeHeld.Contains((file.Name, srcId))
+                && _fileOwnership.TryGetValue(file.Name, out var owners)
+                && owners.Contains(srcId) && !owners.Contains(dstId)
+                && _fileInfos.TryGetValue(file.Name, out var current) && current.Size == file.Size
+                && _poolRetryAt.GetValueOrDefault(srcId) <= now && _poolRetryAt.GetValueOrDefault(dstId) <= now
+                && _destRetryAt.GetValueOrDefault(dstId) <= now
+                && _uploadRetryAt.GetValueOrDefault((file.Name, dstId)) <= now
+                && _completionBackoff.GetValueOrDefault((srcId, dstId)).RetryAt <= now;
+        }
+    }
+
     private async Task ExecuteTransfer(SpreadFileInfo file, string srcId, string dstId,
         string dstBasePath, CancellationToken ct, CancellationToken jobToken, Action? armTransferCeiling = null)
     {
@@ -2955,6 +2976,8 @@ public partial class SpreadJob : IDisposable
                 }
             }
 
+            if (!CanStartQueuedTransfer(file, srcId, dstId)) return;
+
             // Borrow with timeout — if pool is exhausted (all connections poisoned,
             // server refusing new ones due to ghost connections), Borrow blocks forever
             // on ReadAsync. Without a timeout, ActiveTransfers never decrements and
@@ -2990,6 +3013,7 @@ public partial class SpreadJob : IDisposable
             // on srcConn/dstConn and will be disposed by the finally block.
             if (!srcTask.IsCompletedSuccessfully) await srcTask;
             if (!dstTask.IsCompletedSuccessfully) await dstTask;
+            if (!CanStartQueuedTransfer(file, srcId, dstId)) return;
             if (KnownNuked(srcId) || KnownNuked(dstId)) return;
 
             var dstPath = dstBasePath.TrimEnd('/') + "/" + file.Name;
@@ -3232,8 +3256,11 @@ public partial class SpreadJob : IDisposable
                 _failureCounts.TryGetValue(failKey, out var count);
                 _failureCounts[failKey] = attempts = count + 1;
             }
-            // Only Relay pipes bytes through us; server-to-server modes report no progress,
-            // so "0 bytes" there would assert a stall we cannot observe.
+            // The outer deadline can also leave STOR pending. Apply the same
+            // recheck without charging the failure twice.
+            if (ct.IsCancellationRequested)
+                HoldUnconfirmedUpload(file.Name, srcId, dstId, DateTime.UtcNow);
+            // Direct races observe growth via LIST but cannot measure bytes on the wire.
             string moved;
             long movedBytes;
             lock (_progressLock)
@@ -3242,7 +3269,8 @@ public partial class SpreadJob : IDisposable
                 moved = mode == FxpMode.Relay || movedBytes > 0 ? $"{movedBytes}" : "unmeasured";
             }
             var deadline = FxpFailurePolicy.DescribeTransferDeadline(ex, ct.IsCancellationRequested,
-                mode, movedBytes, _spreadConfig.TransferTimeoutSeconds);
+                mode, movedBytes, _spreadConfig.TransferTimeoutSeconds,
+                FxpFailurePolicy.RaceTransferCeiling(_spreadConfig.TransferTimeoutSeconds, file.Size));
             var outcome = ex is RelayDurationExceededException || ct.IsCancellationRequested
                 ? "timed out" : "cancelled";
             Log.Warning("FXP transfer {Outcome}: {File} ({Src} -> {Dst}) after {Elapsed:F0}s, " +
@@ -3815,7 +3843,12 @@ public partial class SpreadJob : IDisposable
             _failureCounts[key] = _failureCounts.GetValueOrDefault(key) + 1;
         }
         if (!transfer.DirectCompletionTimedOut) return false;
+        HoldUnconfirmedUpload(file, srcId, dstId, now);
+        return true;
+    }
 
+    private void HoldUnconfirmedUpload(string file, string srcId, string dstId, DateTime now)
+    {
         DateTime retryAt;
         lock (_ownershipLock)
         {
@@ -3832,9 +3865,8 @@ public partial class SpreadJob : IDisposable
             retryAt = _completionBackoff[route].RetryAt;
         }
         _forceScan = true;
-        Log.Information("Spread: rechecking {File} after missing FXP completion, holding upload for {Hold}s and route {Src} -> {Dst} for {Wait:F1}s",
+        Log.Information("Spread: rechecking {File} after unconfirmed FXP transfer, holding upload for {Hold}s and route {Src} -> {Dst} for {Wait:F1}s",
             file, UploadRecheckDelay.TotalSeconds, srcId, dstId, (retryAt - now).TotalSeconds);
-        return true;
     }
 
     /// <summary>

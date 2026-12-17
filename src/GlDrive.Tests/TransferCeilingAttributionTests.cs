@@ -35,6 +35,24 @@ public sealed class TransferCeilingAttributionTests
         Assert.Equal(TimeSpan.FromSeconds(90), FxpFailurePolicy.TransferCeiling(30));
     }
 
+    [Theory]
+    [InlineData(60, 1458, 180)]
+    [InlineData(60, 300000000, 180)]
+    [InlineData(60, 350000000, 197)]
+    [InlineData(60, 400000000, 221)]
+    [InlineData(60, 850000000, 330)]
+    [InlineData(0, long.MaxValue, 330)]
+    [InlineData(10, long.MaxValue, 55)]
+    public void Direct_race_clock_covers_the_reply_window_even_after_listing_growth(
+        int configured, long size, int seconds)
+    {
+        var limit = FxpFailurePolicy.RaceTransferCeiling(configured, size);
+        Assert.Equal(TimeSpan.FromSeconds(seconds), limit);
+        Assert.True(limit.TotalSeconds > FxpModeDetector.RaceCompletionSeconds(configured, size));
+        Assert.Equal($"ceiling {seconds}s", FxpFailurePolicy.DescribeTransferDeadline(
+            new OperationCanceledException(), true, FxpMode.SourceCpsvDirect, 123, configured, limit));
+    }
+
     private static SpreadJob NewJob(FtpConnectionPool pool) => new("TV", "Fixture.S01E01-GROUP",
         SpreadMode.Race, new SpreadConfig(), new() { ["a"] = pool }, new(),
         new() { ["a"] = new ServerConfig { Name = "fixture" } },
