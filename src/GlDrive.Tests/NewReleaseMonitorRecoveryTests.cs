@@ -36,6 +36,7 @@ public sealed class NewReleaseMonitorRecoveryTests
 
     [Theory]
     [InlineData("421", 2)]
+    [InlineData("426", 2)]
     [InlineData("550", 1)]
     public async Task PersistentRejectionEndsThePoll(string code, int expectedCalls)
     {
@@ -47,6 +48,47 @@ public sealed class NewReleaseMonitorRecoveryTests
         });
         await Assert.ThrowsAsync<DataCommandRejectedException>(() => monitor.PollCycle(CancellationToken.None));
         Assert.Equal(expectedCalls, calls);
+    }
+
+    [Fact]
+    public async Task Interrupted_data_listing_retries_once_per_cycle_and_keeps_prior_snapshot()
+    {
+        var round = 0;
+        var calls = new List<string>();
+        var monitor = Monitor((path, _) =>
+        {
+            if (path == "/recent") return Task.FromResult(Dirs("TV", "Movies"));
+            calls.Add(path);
+            if (round == 1 && calls.Count(p => p == path) == 1)
+                throw new DataCommandRejectedException("LIST", new FtpReply { Code = "426", Message = "Connection closed: SSL failure." }, true);
+            return Task.FromResult(round == 0 ? Dirs("old") : Dirs("old", "new"));
+        });
+        var detected = new List<string>();
+        monitor.NewReleaseDetected += (_, _, path) => detected.Add(path);
+        await monitor.PollCycle(CancellationToken.None);
+        calls.Clear();
+        round = 1;
+        var error = await Assert.ThrowsAsync<IOException>(() => monitor.PollCycle(CancellationToken.None));
+        Assert.Contains("1 category listing(s) failed", error.Message);
+        Assert.Equal(new[] { "/recent/TV", "/recent/TV", "/recent/Movies" }, calls);
+        Assert.Equal(new[] { "/recent/TV/new" }, detected);
+        round = 2;
+        await monitor.PollCycle(CancellationToken.None);
+        Assert.Equal(new[] { "/recent/TV/new", "/recent/Movies/new" }, detected);
+    }
+
+    [Fact]
+    public async Task Explicit_login_hold_stops_remaining_categories()
+    {
+        var calls = 0;
+        var monitor = Monitor((path, _) =>
+        {
+            calls++;
+            if (path == "/recent") return Task.FromResult(Dirs("TV", "Movies", "Other"));
+            throw new FtpLoginHeldException("login deferred", false, DateTime.UtcNow.AddMinutes(1), loginRateHold: true);
+        });
+        await Assert.ThrowsAsync<FtpLoginHeldException>(() => monitor.PollCycle(CancellationToken.None));
+        Assert.Equal(2, calls);
     }
 
     private static FtpListItem[] Dirs(params string[] names) => names.Select(name =>

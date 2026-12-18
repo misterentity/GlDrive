@@ -63,6 +63,8 @@ public class AuthenticationCircuitBreakerTests
     [InlineData("Max users reached")]
     [InlineData("Maximum logins exceeded")]
     [InlineData("Too many logins")]
+    [InlineData("Login failed: Maximum concurrent connections for account reached, try again later.")]
+    [InlineData("Login failed: MAXIMUM CONCURRENT CONNECTIONS for account reached.")]
     public void TypedCapacityReplyNeverCreatesAuthenticationHold(string message)
     {
         var ex = new FtpAuthenticationException("530", message);

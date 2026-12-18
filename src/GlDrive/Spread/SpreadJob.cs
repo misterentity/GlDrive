@@ -4681,7 +4681,7 @@ public partial class SpreadJob : IDisposable
             || m.Contains("path-filter", StringComparison.OrdinalIgnoreCase)
             || m.Contains("Permission denied", StringComparison.OrdinalIgnoreCase))
             return "upload-denied";
-        if (m.Contains("simultaneous logins", StringComparison.OrdinalIgnoreCase)
+        if (ConnectFailureClassifier.IsLoginLimitMessage(m)
             || m.Contains("actively refused", StringComparison.OrdinalIgnoreCase)
             || m.Contains("BNC cooldown", StringComparison.OrdinalIgnoreCase))
             return "bnc-pressure";

@@ -103,6 +103,22 @@ public sealed class StatsRefreshDeadlineTests : IDisposable
         Assert.True(fixture.Pool.QuarantineSize > 0);
     }
 
+    [Fact]
+    public async Task Trailer_listing_can_finish_beyond_the_SITE_deadline_without_losing_the_only_login()
+    {
+        await using var fixture = await Fixture.Create("trailer");
+        var cache = Get<StatsProbeCache>(fixture.Mount, "_statsProbeCache");
+        Assert.True(cache.TryPublish(cache.Read() with { ViaListTrailer = true }));
+        await fixture.Mount.RefreshStatsAsync().WaitAsync(TimeSpan.FromSeconds(22));
+
+        Assert.Equal("42GB", fixture.Mount.Stats?.Credits);
+        Assert.Equal(0, fixture.Server.StatsCommands);
+        Assert.True(cache.Read().ViaListTrailer);
+        Assert.Equal(0, fixture.Pool.ActiveCount);
+        Assert.Equal(0, fixture.Pool.QuarantineSize);
+        Assert.DoesNotContain(RefreshEvents(), e => e.Level >= LogEventLevel.Warning);
+    }
+
     private LogEvent[] RefreshEvents() => _sink.Events.Where(e =>
         e.MessageTemplate.Text.StartsWith("RefreshStatsAsync", StringComparison.Ordinal)).ToArray();
 
@@ -134,6 +150,7 @@ public sealed class StatsRefreshDeadlineTests : IDisposable
             var server = new ControlServer(behavior);
             var client = new AsyncFtpClient("127.0.0.1", "test", "test", server.Port);
             client.Config.NoopInterval = 0;
+            client.Config.DataConnectionType = FtpDataConnectionType.EPSV;
             client.Config.ConnectTimeout = 3000;
             client.Config.ReadTimeout = 20000;
             await client.Connect();
@@ -156,7 +173,7 @@ public sealed class StatsRefreshDeadlineTests : IDisposable
         }
     }
 
-    // A control-only FTP peer keeps these regressions independent of WinFsp,
+    // A loopback FTP peer keeps these regressions independent of WinFsp,
     // native TLS and configured production servers while exercising real borrows.
     private sealed class ControlServer : IAsyncDisposable
     {
@@ -181,9 +198,24 @@ public sealed class StatsRefreshDeadlineTests : IDisposable
                 using var stream = peer.GetStream();
                 using var reader = new StreamReader(stream);
                 using var writer = new StreamWriter(stream) { AutoFlush = true, NewLine = "\r\n" };
+                using var data = new TcpListener(IPAddress.Loopback, 0);
                 await writer.WriteLineAsync("220 Synthetic FTP");
                 while (await reader.ReadLineAsync(_cts.Token) is { } command)
                 {
+                    if (behavior == "trailer" && command == "EPSV")
+                    {
+                        data.Start();
+                        await Task.Delay(TimeSpan.FromSeconds(11), _cts.Token);
+                        await writer.WriteLineAsync($"229 Entering Extended Passive Mode (|||{((IPEndPoint)data.LocalEndpoint).Port}|)");
+                        continue;
+                    }
+                    if (behavior == "trailer" && command.StartsWith("LIST", StringComparison.Ordinal))
+                    {
+                        await writer.WriteLineAsync("150 Opening data");
+                        using (var transfer = await data.AcceptTcpClientAsync(_cts.Token)) { }
+                        await writer.WriteLineAsync("226 Credits: 42 GB Ratio: 1:3");
+                        continue;
+                    }
                     if (command.StartsWith("SITE ", StringComparison.Ordinal))
                     {
                         Interlocked.Increment(ref _statsCommands);

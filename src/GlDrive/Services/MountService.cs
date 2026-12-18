@@ -635,7 +635,10 @@ public class MountService : IDisposable
                 // Honor the deadline and shared CPSV/quarantine policy. Let failures
                 // leave through the outer handler BEFORE reaching the no-access cache:
                 // a failed LIST is not a successful trailer with no account stats.
-                await _ftp.ListDirectory(conn, _serverConfig.Connection.RootPath, statsCts.Token);
+                // A LIST needs a passive data connection and a completion reply. Give
+                // it the normal FTP read budget, independent of preceding SITE probes.
+                using var listingCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await _ftp.ListDirectory(conn, _serverConfig.Connection.RootPath, listingCts.Token);
                 var reply = conn.Client.LastReply;
                 var body = (reply.InfoMessages ?? string.Empty) + "\n" + (reply.Message ?? string.Empty);
                 Log.Debug("LIST trailer for {Server} bodyLen={Len}",

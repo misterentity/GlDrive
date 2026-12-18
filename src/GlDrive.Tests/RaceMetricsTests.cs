@@ -13,6 +13,7 @@ public class ClassifyFailureTests
     [InlineData("MKD failed: 553 Error: out of disk space, contact the siteop!", "site-full")]
     [InlineData("STOR failed: 553 Error: out of disk space, contact the siteop!", "site-full")]
     [InlineData("Code: 530 Message: Sorry, your account is restricted to 4 simultaneous logins.", "bnc-pressure")]
+    [InlineData("Code: 530 Message: Login failed: Maximum concurrent connections for account reached, try again later.", "bnc-pressure")]
     [InlineData("Server in BNC cooldown — not attempting new connection", "bnc-pressure")]
     [InlineData("No connection to the server exists.", "transport")]
     [InlineData("Unable to read data from the transport connection: forcibly closed", "transport")]

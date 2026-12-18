@@ -125,6 +125,21 @@ public class NewReleaseMonitor
 
     internal async Task PollCycle(CancellationToken ct)
     {
+        // A 426 interrupted the data transfer. Retry one read per cycle, even
+        // across many categories, without multiplying work on a failing site.
+        var interruptedRetryAvailable = true;
+        async Task<FtpListItem[]> ListForPoll(string path, CancellationToken token)
+        {
+            try { return await _listDirectory(path, token); }
+            catch (DataCommandRejectedException ex) when (ex.Code == "421" ||
+                (ex.Code == "426" && interruptedRetryAvailable))
+            {
+                if (ex.Code == "426") interruptedRetryAvailable = false;
+                token.ThrowIfCancellationRequested();
+                return await _listDirectory(path, token);
+            }
+        }
+
         // FtpOperations owns borrow/disposal and quarantines unclean LIST failures,
         // while preserving connections after clean final rejections (425 / 550).
         var categories = await ListForPoll(_config.WatchPath, ct);
@@ -161,6 +176,12 @@ public class NewReleaseMonitor
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                throw;
+            }
+            catch (FtpLoginHeldException)
+            {
+                // No further category can bypass account admission. Keep the
+                // remaining snapshots intact for the next scheduled poll.
                 throw;
             }
             catch (Exception ex)
@@ -215,21 +236,6 @@ public class NewReleaseMonitor
         // its error counter. One summary per cycle avoids a warning per category.
         if (firstFailure != null)
             throw new IOException($"{failedCategories} category listing(s) failed; first {firstFailedPath}", firstFailure);
-    }
-
-    private async Task<FtpListItem[]> ListForPoll(string path, CancellationToken ct)
-    {
-        try
-        {
-            return await _listDirectory(path, ct);
-        }
-        catch (DataCommandRejectedException ex) when (ex.Code == "421")
-        {
-            // FtpOperations has discarded the closed session. Repeat this read once
-            // through the normal pool so account limits and login holds still apply.
-            ct.ThrowIfCancellationRequested();
-            return await _listDirectory(path, ct);
-        }
     }
 
     // Dated sections contain MMDD containers at the level normally occupied by

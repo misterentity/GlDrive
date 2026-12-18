@@ -595,7 +595,8 @@ public class FtpSearchService : IDisposable
 
         public int Failed { get; private set; }
         public int ConsecutiveFailures { get; private set; }
-        public bool Aborted => ConsecutiveFailures >= MaxConsecutiveFailures;
+        private bool _loginHeld;
+        public bool Aborted => _loginHeld || ConsecutiveFailures >= MaxConsecutiveFailures;
         public List<string> FailedPaths { get; } = [];
         public List<SearchListingFailure> Failures { get; } = [];
         public bool Truncated { get; set; }
@@ -608,6 +609,8 @@ public class FtpSearchService : IDisposable
 
         public void Record(string path, Exception ex)
         {
+            // Admission is account-wide. A different directory cannot clear the hold.
+            _loginHeld |= ex is FtpLoginHeldException;
             Failed++;
             ConsecutiveFailures++;
             FailedPaths.Add(path);

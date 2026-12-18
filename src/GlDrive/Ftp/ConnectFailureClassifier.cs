@@ -158,11 +158,15 @@ public static class ConnectFailureClassifier
     public static bool HasLoginLimitError(System.Exception? ex)
     {
         for (; ex != null; ex = ex.InnerException)
-            if (ContainsAny(ex.Message, "simultaneous logins", "too many connections", "too many users",
-                "login limit", "already logged in", "maximum number of users", "user limit exceeded",
-                "maximum number of connections", "max users", "maximum logins", "too many logins")) return true;
+            if (IsLoginLimitMessage(ex.Message)) return true;
         return false;
     }
+
+    internal static bool IsLoginLimitMessage(string? message) =>
+        ContainsAny(message, "simultaneous logins", "too many connections", "too many users",
+            "login limit", "already logged in", "maximum number of users", "user limit exceeded",
+            "maximum number of connections", "max users", "maximum logins", "too many logins",
+            "maximum concurrent connections");
 
     private static bool ContainsAny(string? text, params string[] phrases) =>
         phrases.Any(p => text?.Contains(p, System.StringComparison.OrdinalIgnoreCase) == true);

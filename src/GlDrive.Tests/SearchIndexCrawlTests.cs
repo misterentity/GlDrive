@@ -243,6 +243,26 @@ public sealed class SearchIndexCrawlTests
     private static FtpSearchService.IndexEntry Entry(string path) => new() { Name = path[(path.LastIndexOf('/') + 1)..], Path = path };
 
     [Fact]
+    public async Task Login_hold_stops_at_first_deferral_and_preserves_whole_index()
+    {
+        var calls = 0;
+        var report = new FtpSearchService.IndexCrawlReport();
+        var entries = new List<FtpSearchService.IndexEntry>();
+        await FtpSearchService.CrawlForIndex((path, _) =>
+        {
+            calls++;
+            if (path == "/TV") return Task.FromResult(new[] { Dir("/TV/A"), Dir("/TV/B") });
+            throw new GlDrive.Ftp.FtpLoginHeldException("site deferred", false, DateTime.UtcNow.AddMinutes(1), siteHealthHold: true);
+        }, "/TV", "/TV", 0, 2, entries, report, CancellationToken.None);
+
+        Assert.Equal(2, calls);
+        Assert.True(report.Aborted);
+        Assert.Single(report.Failures);
+        var previous = new List<FtpSearchService.IndexEntry> { Entry("/TV/Old") };
+        Assert.Same(previous, FtpSearchService.MergeAfterCrawl(entries, previous, report));
+    }
+
+    [Fact]
     public async Task Consecutive_transport_failures_abort_the_crawl_instead_of_hammering_the_pool()
     {
         // 2026-10-07: local port exhaustion failed every LIST; the crawl made 1151 attempts,
