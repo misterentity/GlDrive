@@ -52,6 +52,9 @@ public partial class SpreadManager
         bool deferredForPools, bool stillRequested)
     {
         var deadline = RaceLifetimePolicy.Deadline(request.Partial, _config.Spread.PartialRaceDeadlineHours);
+        if (request.HasOwnedPartial && job.CleanupDeferredUntilUtc is { } due)
+            return RaceLifetimePolicy.CleanupRequest(request, now, "Waiting for login admission to check owned partial",
+                due > now ? due : now + RaceLifetimePolicy.CleanupRetryDelay);
         if (request.CleanupOnly)
             return request.HasOwnedPartial ? RaceLifetimePolicy.RetryCleanup(request, now) : null;
         if (request.HasOwnedPartial && (deadline is { } at && now >= at

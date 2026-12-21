@@ -522,15 +522,19 @@ public class FtpSearchService : IDisposable
         lock (_indexLock)
         {
             _index = merged;
-            if (!report.Aborted || previous.Count == 0) _indexBuiltAtUtc = DateTime.UtcNow;
+            if (!report.Aborted) _indexBuiltAtUtc = DateTime.UtcNow;
             _indexFailures = report.Failures.ToList();
             published = _publishedIndex = new(Array.AsReadOnly(_index.Select(entry => new SearchIndexEntry(entry.Name,
                 entry.Path, entry.Category, entry.Size, entry.Modified)).ToArray()), _indexBuiltAtUtc,
                 _indexBuiltAtUtc == null || _indexFailures.Count > 0);
         }
 
-        progress?.Report($"Index built: {merged.Count} entries");
-        if (report.Aborted)
+        progress?.Report(report.Aborted ? $"Index refresh incomplete: {merged.Count} entries available"
+            : $"Index built: {merged.Count} entries");
+        if (report.SiteRetryAtUtc > DateTime.UtcNow && report.Failed == 1)
+            Log.Information("Search index refresh deferred by site health until {RetryAtUtc} ({Count} entries available)",
+                report.SiteRetryAtUtc, merged.Count);
+        else if (report.Aborted)
             Log.Warning("Search index crawl aborted after {Failed} consecutive listing failures, last {Path}: {Error} — " +
                         "kept the previous index ({Count} entries) instead of publishing a partial one",
                 report.ConsecutiveFailures, report.LastFailedPath, report.LastError, merged.Count);
@@ -596,6 +600,7 @@ public class FtpSearchService : IDisposable
         public int Failed { get; private set; }
         public int ConsecutiveFailures { get; private set; }
         private bool _loginHeld;
+        public DateTime? SiteRetryAtUtc { get; private set; }
         public bool Aborted => _loginHeld || ConsecutiveFailures >= MaxConsecutiveFailures;
         public List<string> FailedPaths { get; } = [];
         public List<SearchListingFailure> Failures { get; } = [];
@@ -610,7 +615,11 @@ public class FtpSearchService : IDisposable
         public void Record(string path, Exception ex)
         {
             // Admission is account-wide. A different directory cannot clear the hold.
-            _loginHeld |= ex is FtpLoginHeldException;
+            if (ex is FtpLoginHeldException held)
+            {
+                _loginHeld = true;
+                if (held.SiteHealthHold) SiteRetryAtUtc = held.RetryAtUtc;
+            }
             Failed++;
             ConsecutiveFailures++;
             FailedPaths.Add(path);

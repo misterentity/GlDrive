@@ -13,6 +13,7 @@ public partial class SpreadJob
     private readonly Dictionary<(string file, string destination), UploadListingProgress> _uploadListingProgress =
         new(new FileDstTupleComparer());
     private bool _cleanupOnly;
+    internal DateTime? CleanupDeferredUntilUtc { get; private set; }
     public RaceStopReason StopReason { get; private set; }
     public int ResumeCount { get; private set; }
     public DateTime? FirstUploadAtUtc { get { lock (_ownershipLock) return _partial.FirstUploadAtUtc; } }
@@ -162,6 +163,8 @@ public partial class SpreadJob
         lock (_progressLock)
             if (_activeTransfers.Count > 0) return;
         var snapshot = CapturePartialState();
+        var deferred = 0;
+        DateTime? earliest = null;
         foreach (var directory in snapshot.Directories)
         {
             if (KnownNuked(directory.ServerId)) continue;
@@ -283,12 +286,25 @@ public partial class SpreadJob
                     directory.RemotePath, ReleaseName, StopReason, ResumeCount);
                 PartialCleanupMessage?.Invoke("Removed unfinished release from an owned directory");
             }
+            catch (FtpLoginHeldException ex) when (connection == null && ex.RetryAtUtc > DateTime.UtcNow)
+            {
+                // A denied borrow never reached the site. A different destination
+                // may still be reachable, so finish the rest of this pass.
+                deferred++;
+                if (earliest == null || ex.RetryAtUtc < earliest) earliest = ex.RetryAtUtc;
+                Log.Information("Spread cleanup deferred by login admission for {ServerId} until {RetryAtUtc}",
+                    directory.ServerId, ex.RetryAtUtc);
+            }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Spread cleanup unavailable for {Release}; ownership retained for a bounded retry", ReleaseName);
             }
             finally { if (connection != null) await connection.DisposeAsync(); }
         }
+        // Preserve the budget only if every still-owned root was denied admission.
+        // Real failures, unsafe paths and missing pools keep the bounded retry policy.
+        if (deferred > 0 && deferred == CapturePartialState().Directories.Count)
+            CleanupDeferredUntilUtc = earliest;
     }
 
     internal static async Task ReleaseAfterRead(Task read, Func<Task> release)

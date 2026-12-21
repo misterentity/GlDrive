@@ -22,6 +22,21 @@ public sealed class StatsRefreshLoggerCollection { }
 [Collection("Stats refresh logger")]
 public sealed class StatsRefreshDeadlineTests : IDisposable
 {
+    [Fact]
+    public async Task Incident_held_stats_borrow_preserves_snapshot_without_reporting_a_command_failure()
+    {
+        await using var fixture = await Fixture.Create("reply");
+        await using var pool = new FtpConnectionPool(null!, 1, new LoginAdmissionTestGate(true, DateTime.UtcNow.AddHours(2)));
+        Set(fixture.Mount, "_pool", pool);
+        var previous = new SiteStats("12GB", "1:3", DateTime.UtcNow.AddMinutes(-5));
+        typeof(MountService).GetProperty(nameof(MountService.Stats))!.SetValue(fixture.Mount, previous);
+        await fixture.Mount.RefreshStatsAsync();
+        Assert.Same(previous, fixture.Mount.Stats);
+        Assert.Equal(0, fixture.Server.StatsCommands);
+        Assert.DoesNotContain(RefreshEvents(), e => e.Level >= LogEventLevel.Warning);
+        Assert.Contains(RefreshEvents(), e => e.Level == LogEventLevel.Information);
+    }
+
     private readonly ILogger _previousLogger = Log.Logger;
     private readonly CaptureSink _sink = new();
     private readonly Logger _logger;

@@ -21,6 +21,12 @@ internal sealed class AnnounceMatcher
     private static readonly Regex VerbosePattern = new(
         @"\[ NEW \] in \[ (?<section>[^\]]+?) \] (?<release>\S+)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(200));
+    private static readonly Regex ErrorNoticePattern = new(
+        @"^\s*(?:ERROR\s*:|\[\s*ERROR\s*\])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
+        TimeSpan.FromMilliseconds(200));
+    internal static bool IsErrorNotice(string text) => ErrorNoticePattern.IsMatch(text);
+
     private static readonly Regex RemovalPattern = new(
         @"^\s*(?:\[\s*(?:DELETE|DELETED|DELDIR|RMDIR|DELPRE|NUKE|NUKED)\s*\]|(?:DELETE|DELETED|DELDIR|RMDIR|DELPRE|NUKE|NUKED)\s*:)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.NonBacktracking,
@@ -64,7 +70,7 @@ internal sealed class AnnounceMatcher
     internal IEnumerable<AnnouncePatternMatch> Enumerate(string channel, string text, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!IrcLogStore.IsChannelName(channel) || IsRemoval(text)) yield break;
+        if (!IrcLogStore.IsChannelName(channel) || IsRemoval(text) || IsErrorNotice(text)) yield break;
         var builtin = VerbosePattern.Match(text);
         if (builtin.Success)
         {

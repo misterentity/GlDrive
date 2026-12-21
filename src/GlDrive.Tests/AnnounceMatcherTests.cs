@@ -7,6 +7,25 @@ namespace GlDrive.Tests;
 
 public sealed class AnnounceMatcherTests
 {
+    [Theory]
+    [InlineData("Error: filled_dir (/requests/filled) does not exist.")]
+    [InlineData("  ERROR : [ NEW ] in [ TV ] Synthetic.Show.S01E01.1080p.WEB-TEST")]
+    [InlineData("[ Error ] NEW Synthetic.Show.S01E01.1080p.WEB-TEST")]
+    public void Incident_error_notices_do_not_trigger_replay_or_live_learning(string text)
+    {
+        List<IrcAnnounceRule> rules = [new() { Pattern = @"(?<section>\w+):\s+(?<release>\S+)", AutoRace = true }];
+        var matcher = new AnnounceMatcher(rules, true);
+        Assert.Empty(matcher.Match("#fixture", text));
+        var learned = 0;
+        using var listener = new IrcAnnounceListener("fixture", rules, true, recordMatchedAnnounce: _ => learned++);
+        var announced = 0;
+        listener.ReleaseAnnounced += (_, _, _, _) => announced++;
+        foreach (var line in new[] { text, Builtin("Error.404.S01E01.1080p.WEB-TEST") })
+            listener.OnMessage("#fixture", new IrcMessageItem { Type = IrcMessageType.Notice, Text = line, Timestamp = DateTime.UtcNow });
+        Assert.Equal(1, announced);
+        Assert.Equal(1, learned);
+    }
+
     private const string Release = "Synthetic.Show.S01E01.1080p.WEB-TEST";
     private static string Builtin(string release = Release) => $"[ NEW ] in [ TV ] {release}";
 

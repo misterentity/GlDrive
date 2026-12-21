@@ -330,6 +330,14 @@ public sealed class SegmentedTransfer
                 catch (Exception ex)
                 {
                     lock (run.Gate) run.LastLaneError = ExceptionDispatchInfo.Capture(ex);
+                    // Let other lanes finish outstanding ranges. If none remain, the
+                    // download scheduler parks this item until the supplied deadline.
+                    if (ex is GlDrive.Ftp.FtpLoginHeldException { RetryAtUtc: { } due } && due > DateTime.UtcNow)
+                    {
+                        Log.Information("Download lane {Label} deferred by login admission until {RetryAtUtc}", lane.Label, due);
+                        lr.State = LaneState.Failed;
+                        return;
+                    }
                     if (ex is RangeNotSupportedException)
                     {
                         Log.Warning("Download lane {Label}: {Message} — refetching {File} from the start on one lane",

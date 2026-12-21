@@ -8,6 +8,36 @@ namespace GlDrive.Tests;
 
 public sealed class SegmentedTransferTests : IDisposable
 {
+    [Fact]
+    public async Task Incident_held_login_returns_to_download_scheduler_without_reopening()
+    {
+        var file = AddFile("held.r00", 50_000);
+        var held = new GlDrive.Ftp.FtpLoginHeldException("deferred", false, DateTime.UtcNow.AddHours(2), siteHealthHold: true);
+        var opens = 0;
+        var lane = new FakeLane(_source, "main") { OpenFault = _ => { opens++; return held; } };
+        var error = await Assert.ThrowsAsync<GlDrive.Ftp.FtpLoginHeldException>(() =>
+            new SegmentedTransfer([file], Opts(maxFailures: 3)).RunAsync([lane], null, null, default));
+        Assert.Same(held, error);
+        Assert.Equal(1, opens);
+        Assert.Equal(1, lane.DisposeCount);
+        Assert.True(File.Exists(file.LocalPath + StagedFile.SidecarSuffix));
+    }
+
+    [Fact]
+    public async Task Held_lane_releases_its_range_for_an_available_peer()
+    {
+        var file = AddFile("peer.r00", 400_000);
+        var blocked = new FakeLane(_source, "blocked")
+        {
+            OpenFault = _ => new GlDrive.Ftp.FtpLoginHeldException("held", false, DateTime.UtcNow.AddMinutes(1))
+        };
+        var peer = new FakeLane(_source, "peer") { ReadDelayMs = 1 };
+        await new SegmentedTransfer([file], Opts()).RunAsync([blocked, peer], null, null, default)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(blocked.Faults);
+        AssertOnDisk(file);
+    }
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "gldrive-segxfer-" + Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, byte[]> _source = new();
 

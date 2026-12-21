@@ -567,6 +567,13 @@ public class MountService : IDisposable
             {
                 borrowed = await _pool.BorrowFor(FtpBorrowPurpose.SiteStats, borrowCts.Token);
             }
+            catch (FtpLoginHeldException ex) when (ex.SiteHealthHold && ex.RetryAtUtc > DateTime.UtcNow)
+            {
+                // No command ran. Keep both the snapshot and the command cache.
+                Log.Information("RefreshStatsAsync deferred for {Server}: automatic logins held until {RetryAtUtc}",
+                    _serverConfig.Name, ex.RetryAtUtc);
+                return;
+            }
             catch (OperationCanceledException) when (borrowCts.IsCancellationRequested)
             {
                 // Background stats may wait behind downloads on the sole available login.

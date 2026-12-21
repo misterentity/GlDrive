@@ -84,7 +84,8 @@ public class IrcAnnounceListener : IDisposable
         // the no-match path below, write PM plaintext into the plaintext ai-data telemetry.
         if (!IrcLogStore.IsChannelName(target))
             return;
-        if (IsRequestTraffic?.Invoke(message.Text) == true)
+        // A sitebot diagnostic can satisfy even a trusted, broad section:release rule.
+        if (AnnounceMatcher.IsErrorNotice(message.Text) || IsRequestTraffic?.Invoke(message.Text) == true)
             return;
 
         var channel = _channels.FirstOrDefault(c => c.Name.Equals(target, StringComparison.OrdinalIgnoreCase));

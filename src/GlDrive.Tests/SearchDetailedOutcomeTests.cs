@@ -8,6 +8,25 @@ namespace GlDrive.Tests;
 
 public sealed class SearchDetailedOutcomeTests
 {
+    [Fact]
+    public async Task Incident_held_initial_crawl_does_not_claim_a_fresh_empty_index()
+    {
+        var held = true;
+        await using var f = new Fixture(new() { SearchPaths = ["/TV"], MaxDepth = 0 },
+            (_, _) => held ? throw new FtpLoginHeldException("held", false, DateTime.UtcNow.AddHours(1), siteHealthHold: true)
+                : Task.FromResult(new[] { Dir("/TV/Fixture") }), Unsupported);
+        await f.Search.RefreshIndex();
+        var snapshot = f.Search.GetCachedIndexSnapshot();
+        Assert.True(snapshot.IsPartial);
+        Assert.Null(snapshot.BuiltAtUtc);
+        held = false;
+        await f.Search.RefreshIndex();
+        var recovered = f.Search.GetCachedIndexSnapshot();
+        Assert.False(recovered.IsPartial);
+        Assert.NotNull(recovered.BuiltAtUtc);
+        Assert.Single(recovered.Entries);
+    }
+
     private static FtpListItem Dir(string path) => new()
     {
         Name = path[(path.LastIndexOf('/') + 1)..], FullName = path, Type = FtpObjectType.Directory

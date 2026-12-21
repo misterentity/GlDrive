@@ -9,6 +9,38 @@ namespace GlDrive.Tests;
 [Collection("Config read-only mode")]
 public sealed class RacePartialPersistenceTests : IDisposable
 {
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Incident_cleanup_distinguishes_held_login_from_failed_attempt(bool held, bool missingPool)
+    {
+        var due = _now.AddHours(4);
+        var config = new ServerConfig { Id = "dest" };
+        var request = Request() with { CleanupOnly = true, CleanupAttempts = 5 };
+        request.Partial!.Directories[0] = request.Partial.Directories[0] with
+            { AccountIdentity = RaceLifetimePolicy.AccountIdentity(config.Connection) };
+        using var manager = new SpreadManager(new AppConfig(), _directory);
+        if (missingPool)
+            request.Partial.Directories.Add(request.Partial.Directories[0] with { ServerId = "offline" });
+        await using var pool = new GlDrive.Ftp.FtpConnectionPool(null!, 1, new LoginAdmissionTestGate(held, due));
+        using var job = new SpreadJob(request.Section, request.ReleaseName, request.Mode, new SpreadConfig(),
+            new() { ["dest"] = pool }, new(), new() { ["dest"] = config, ["offline"] = new ServerConfig { Id = "offline" } }, new SpeedTracker(), new SkiplistEvaluator());
+        job.RestorePartial(request);
+        await job.RunAsync();
+        var next = Assert.IsType<PersistedRace>(manager.NextRequest(request with { Partial = job.CapturePartialState() },
+            job, _now, false, true));
+        Assert.Equal(missingPool ? 2 : 1, next.Partial!.Directories.Count);
+        var deferred = held && !missingPool;
+        Assert.Equal(deferred ? 5 : 6, next.CleanupAttempts);
+        Assert.Equal(!deferred, next.CleanupAbandoned);
+        if (!deferred) return;
+        Assert.Equal(due, next.NextProbeAtUtc);
+        var restored = Assert.Single(RaceQueueStore.Restore([next], _now.AddHours(1)).Races);
+        Assert.False(restored.IsDue(due.AddSeconds(-1)));
+        Assert.True(restored.IsDue(due));
+    }
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "gldrive-partial-" + Guid.NewGuid().ToString("N"));
     private readonly bool _readOnly = ConfigManager.ReadOnly;
     private readonly DateTime _now = DateTime.UtcNow;

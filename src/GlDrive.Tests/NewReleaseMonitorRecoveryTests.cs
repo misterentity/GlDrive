@@ -9,6 +9,25 @@ namespace GlDrive.Tests;
 
 public sealed class NewReleaseMonitorRecoveryTests
 {
+    [Fact]
+    public async Task Incident_login_hold_backs_off_immediately_and_rechecks_for_early_recovery()
+    {
+        using var stop = new CancellationTokenSource();
+        var calls = 0;
+        var delays = new List<double>();
+        var monitor = Monitor((_, _) => ++calls == 1
+            ? throw new FtpLoginHeldException("deferred", false, DateTime.UtcNow.AddHours(4), siteHealthHold: true)
+            : Task.FromResult(Dirs()), (delay, ct) =>
+        {
+            delays.Add(delay.TotalSeconds);
+            if (delays.Count == 3) stop.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        });
+        await monitor.PollLoop(stop.Token).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new double[] { 10, 300, 10 }, delays);
+    }
+
     [Theory]
     [InlineData("/recent", false)]
     [InlineData("/recent/TV", false)]

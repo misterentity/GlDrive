@@ -93,6 +93,7 @@ public class NewReleaseMonitor
 
     internal async Task PollLoop(CancellationToken ct)
     {
+        DateTime? heldUntil = null;
         while (!ct.IsCancellationRequested)
         {
             try
@@ -100,6 +101,13 @@ public class NewReleaseMonitor
                 var delay = _consecutiveErrors >= 3
                     ? Math.Min(_config.PollIntervalSeconds * 2, 300)
                     : _config.PollIntervalSeconds;
+                // Check for early recovery within five minutes without shortening
+                // a longer configured interval or bypassing login admission.
+                if (heldUntil is { } due)
+                {
+                    delay = Math.Max(delay, (int)Math.Clamp(Math.Ceiling((due - DateTime.UtcNow).TotalSeconds), 0, 300));
+                    heldUntil = null;
+                }
                 await _delay(TimeSpan.FromSeconds(delay), ct);
 
                 if (_getState() != MountState.Connected)
@@ -111,6 +119,11 @@ public class NewReleaseMonitor
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
+            }
+            catch (FtpLoginHeldException ex) when (ex.RetryAtUtc > DateTime.UtcNow)
+            {
+                heldUntil = ex.RetryAtUtc;
+                Log.Information("NewReleaseMonitor[{Server}] poll deferred by login admission until {RetryAtUtc}", _server, heldUntil);
             }
             catch (Exception ex)
             {
