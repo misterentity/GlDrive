@@ -184,7 +184,15 @@ public class SpreadScanGateCeilingTests
         var source = ReadSource("src", "GlDrive", "Ftp", "FtpConnectionPool.cs");
 
         Assert.DoesNotContain("Interlocked.Increment(ref _created) <= _maxSize", source);
-        Assert.Equal(3,
-            source.Split("Interlocked.Increment(ref _created) <= EffectiveMaxSize").Length - 1);
+        var start = source.IndexOf("public async Task<PooledConnection> BorrowFor(", StringComparison.Ordinal);
+        var end = source.IndexOf("internal void Return(", start, StringComparison.Ordinal);
+        var borrow = source[start..end];
+        // Check each reservation and each connect, including stale replacement.
+        // The old third path was a retry after a forced login.
+        const string reserve = "Interlocked.Increment(ref _created)";
+        var reservations = borrow.Split(reserve).Length - 1;
+        Assert.True(reservations >= 2);
+        Assert.Equal(reservations, borrow.Split(reserve + " <= EffectiveMaxSize").Length - 1);
+        Assert.Equal(reservations, borrow.Split("await AcquireAndConnect(").Length - 1);
     }
 }

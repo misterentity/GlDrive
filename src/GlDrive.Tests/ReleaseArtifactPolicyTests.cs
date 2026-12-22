@@ -11,6 +11,8 @@ public class ReleaseArtifactPolicyTests
     [InlineData("-MISSING-file.rar", 20, true, true, true)]
     [InlineData("file.rar.missing", 0, true, true, true)]
     [InlineData(".imdbinfoname", 512, true, true, false)]
+    [InlineData("tvmaze.nfo", 1024, true, true, false)]
+    [InlineData("episode.tvmaze.nfo", 1024, false, false, false)]
     [InlineData("release.imdb.nfo", 1024, true, true, false)]
     [InlineData("[payload].mkv", 1024, false, true, false)]
     [InlineData("27%-Complete", 1024, true, false, false)]
