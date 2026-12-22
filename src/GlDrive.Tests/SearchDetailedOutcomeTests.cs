@@ -8,6 +8,47 @@ namespace GlDrive.Tests;
 
 public sealed class SearchDetailedOutcomeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Interrupted_listing_retries_a_clean_426_without_losing_coverage(bool live)
+    {
+        var attempts = 0;
+        await using var f = new Fixture(new() { Method = SearchMethod.LiveCrawl, SearchPaths = ["/TV"], MaxDepth = 0 },
+            (_, _) => ++attempts == 1
+                ? throw new DataCommandRejectedException("LIST /TV", new FtpReply { Code = "426", Message = "Connection closed" }, true)
+                : Task.FromResult(new[] { Dir("/TV/Fixture") }), Unsupported);
+        if (live)
+        {
+            var result = await f.Search.SearchDetailed("fixture");
+            Assert.Single(result.Results);
+            Assert.False(result.IsPartial);
+        }
+        else
+        {
+            await f.Search.RefreshIndex();
+            var snapshot = f.Search.GetCachedIndexSnapshot();
+            Assert.Single(snapshot.Entries);
+            Assert.False(snapshot.IsPartial);
+        }
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task Repeated_426_retains_prior_entries_and_reports_partial_after_one_retry()
+    {
+        var attempts = 0;
+        await using var f = new Fixture(new() { SearchPaths = ["/TV"], MaxDepth = 0 },
+            (_, _) => ++attempts == 1 ? Task.FromResult(new[] { Dir("/TV/Fixture") })
+                : throw new DataCommandRejectedException("LIST /TV", new FtpReply { Code = "426" }, true), Unsupported);
+        await f.Search.RefreshIndex();
+        await f.Search.RefreshIndex();
+        Assert.Equal(3, attempts);
+        var snapshot = f.Search.GetCachedIndexSnapshot();
+        Assert.True(snapshot.IsPartial);
+        Assert.Single(snapshot.Entries);
+    }
+
     [Fact]
     public async Task Incident_held_initial_crawl_does_not_claim_a_fresh_empty_index()
     {

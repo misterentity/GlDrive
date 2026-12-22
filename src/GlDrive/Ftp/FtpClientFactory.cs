@@ -16,6 +16,7 @@ public class FtpClientFactory
     private readonly CertificateManager _certManager;
 
     public string Host => _serverConfig.Connection.Host;
+    internal void ThrowIfSiteHeld() => GuardedFtpLogin.ThrowIfSiteHeld(FtpLoginAccount.From(_serverConfig.Connection));
     private string TrustIdentity => "ftp:" + _serverConfig.Id;
     public bool IsTrustPending => _certManager.IsPending(_serverConfig.Connection.Host, _serverConfig.Connection.Port, TrustIdentity);
     internal void ThrowIfTrustPending() => _certManager.ThrowIfPending(_serverConfig.Connection.Host, _serverConfig.Connection.Port, TrustIdentity);

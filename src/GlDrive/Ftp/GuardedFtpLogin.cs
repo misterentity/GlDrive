@@ -122,6 +122,16 @@ public static class GuardedFtpLogin
         return latest;
     }
 
+    internal static void ThrowIfSiteHeld(FtpLoginAccount account) =>
+        ThrowIfSiteHeld(AdmissionDeadline(account), DateTime.UtcNow);
+
+    private static void ThrowIfSiteHeld(DateTime? retryAt, DateTime now)
+    {
+        if (retryAt > now)
+            throw new FtpLoginHeldException("Site health supervisor is deferring automatic new logins", false, retryAt,
+                loginRateHold: true, siteHealthHold: true);
+    }
+
     private static void DeliverObservation(FtpLoginObservation observation)
     {
         var listeners = LoginObserved;
@@ -151,10 +161,8 @@ public static class GuardedFtpLogin
             // Scheduled A9 probes must still respect a longer persisted site outage.
             // A !user ghost kill runs only after the site answered with a login limit, so
             // the site is up; the governor's ghost slot and minute gap still bound it.
-            if (!manual && allowRecoveryProbe && !attempt.CredentialChanged && admissionDeadline?.Invoke(account) is { } retryAt &&
-                retryAt > (governor?.UtcNow ?? DateTime.UtcNow))
-                throw new FtpLoginHeldException("Site health supervisor is deferring automatic new logins", false, retryAt,
-                    loginRateHold: true, siteHealthHold: true);
+            if (!manual && allowRecoveryProbe && !attempt.CredentialChanged)
+                ThrowIfSiteHeld(admissionDeadline?.Invoke(account), governor?.UtcNow ?? DateTime.UtcNow);
             // A9 already serializes recovery probes; an older successful burst must
             // not prevent the one admitted probe from testing changed credentials.
             governed = governor?.Begin(account, policy, manual || attempt.RecoveryProbe, !allowRecoveryProbe);

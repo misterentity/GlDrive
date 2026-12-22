@@ -871,7 +871,10 @@ public class FtpSearchService : IDisposable
     }
 
     private static bool IsTransientListingFailure(Exception ex) =>
-        ex is OperationCanceledException or TimeoutException or System.Net.Sockets.SocketException
+        // A final 426 can leave the control channel usable while the listing
+        // itself was interrupted. Retry the read within the existing budget.
+        ex is DataCommandRejectedException { Code: "426" }
+        || ex is OperationCanceledException or TimeoutException or System.Net.Sockets.SocketException
         || (ex is IOException && !FtpCommandRejection.IsClean(ex)
             && !Regex.IsMatch(ex.Message, @"\b5\d{2}\b", RegexOptions.CultureInvariant));
 

@@ -702,6 +702,7 @@ public class FtpConnectionPool : IAsyncDisposable
                     : "Account login-gate backoff (no permit)";
             if (_created <= 0)
             {
+                _factory?.ThrowIfSiteHeld();
                 IncrementExhaust();
                 throw new InvalidOperationException(
                     $"{reason} — not attempting new connection");
@@ -825,12 +826,8 @@ public class FtpConnectionPool : IAsyncDisposable
                 else
                     Log.Information(ex, "Pool[{Pool}]: new connection failed (created={Created}, max={Max})", Name, _created, _maxSize);
 
-                // BNC explicitly said we're out of logins — kill ghosts, but throttle to
-                // once per 5s. Without the throttle, multiple concurrent Borrow() callers
-                // each fired KillGhosts() in the same second; two stacked TLS handshakes
-                // against a hostile BNC crashed GnuTLS natively (no managed handler),
-                // observed as silent process termination on 2026-05-13 and 2026-05-14.
-                // CompareExchange ensures only one thread wins the throttle window.
+                // A forced login can disconnect healthy sessions on other pools.
+                // Only an explicit simultaneous-login limit warrants that action.
                 if (HasLoginLimitError(ex))
                 {
                     // Option B (v2.4): parse the observed BNC cap and broadcast it
@@ -891,58 +888,6 @@ public class FtpConnectionPool : IAsyncDisposable
                         Log.Debug("Pool: login-limit persists after ghost kill — NOT re-killing (avoids BNC reconnect-storm cooldown); waiting for a slot to free");
                     }
                 }
-                else
-                {
-                // Generic (non-login-limit) connection failure. Try a single
-                // ghost-kill per episode, then retry once. Same once-per-episode
-                // rule prevents !user reconnect storms.
-                if (Interlocked.CompareExchange(ref _ghostKilledSinceSuccess, 1, 0) == 0)
-                {
-                    try
-                    {
-                        var killed = await _factory.KillGhosts(ct);
-                        if (killed) IncrementGhostKill();
-                        // Retry connection after ghost kill. A suppressed kill changed
-                        // nothing server-side, so a retry would only repeat the failure.
-                        if (killed && Interlocked.Increment(ref _created) <= EffectiveMaxSize)
-                        {
-                            try
-                            {
-                                var sw2 = System.Diagnostics.Stopwatch.StartNew();
-                                client = await AcquireAndConnect(ct);
-                                RecordConnect(sw2.ElapsedMilliseconds);
-                                Interlocked.Increment(ref _active);
-                                return CreateLease(client, purpose);
-                            }
-                            catch (Exception retryEx)
-                            {
-                                Interlocked.Decrement(ref _created);
-                                // Same rule as the first attempt: if the caller's
-                                // deadline expired mid-retry, that is not this
-                                // pool's exhaustion to report.
-                                if (retryEx is OperationCanceledException && ct.IsCancellationRequested)
-                                    throw;
-                            }
-                        }
-                        else if (killed)
-                        {
-                            Interlocked.Decrement(ref _created);
-                        }
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                    {
-                        // Must come before the catch-all: the retry above rethrows a
-                        // caller abandonment through here, and KillGhosts itself throws
-                        // this when handed an already-cancelled token. Swallowing either
-                        // drops the borrow into the "Pool exhausted" report below.
-                        throw;
-                    }
-                    catch (Exception ghostEx)
-                    {
-                        Log.Debug(ghostEx, "Pool: ghost kill failed");
-                    }
-                }
-                }
             }
         }
         else
@@ -959,6 +904,9 @@ public class FtpConnectionPool : IAsyncDisposable
         // If no connections exist at all (all discarded), don't wait — nothing will be returned
         if (_created <= 0)
         {
+            // The failed handshake may itself have armed a supervisor hold.
+            // Report its actual deadline only when no existing lease can return.
+            _factory?.ThrowIfSiteHeld();
             IncrementExhaust();
             throw new InvalidOperationException("Pool exhausted: all connections discarded and new connections failed");
         }
