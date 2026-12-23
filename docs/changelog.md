@@ -12,6 +12,13 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.65 � Transfer startup and shutdown reliability (2026-12-23)
+
+- Concurrent uploads coordinate directory creation to prevent false rejections and partial cleanup.
+- Jobs waiting for their first source listing can queue once per idle recovery sweep on a busy site.
+- Idle connection and release monitors can stop after the desktop dispatcher stops processing callbacks.
+- See the [deployment review](releases/v3.20.65-deployment.md) for validation, rollout and remaining risks.
+
 ## v3.20.63 — Faster outage recovery, phone alerts (2026-12-22)
 
 - Long outage holds end when the site's port reopens (opt-in TCP probes). Readable ntfy alerts
