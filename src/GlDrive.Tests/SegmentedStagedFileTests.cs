@@ -31,16 +31,21 @@ public sealed class SegmentedStagedFileTests : IDisposable
         staged.MarkDone(new ByteRange(0, 512));
         staged.FlushState();
         using var reader = File.Open(staged.SidecarPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var reset = Task.Run(staged.ResetDone);
+        // A saturated test pool can delay a timer continuation past the entire
+        // retry window. Keep the reader on this thread and give the writer its
+        // own thread so releasing the lock needs no queued continuation.
+        var reset = Task.Factory.StartNew(staged.ResetDone, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        bool sawPendingWrite;
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (!File.Exists(staged.SidecarPath + ".tmp") && !reset.IsCompleted)
-                await Task.Delay(5, timeout.Token);
-            await Task.Delay(50, timeout.Token);
+            sawPendingWrite = SpinWait.SpinUntil(() => File.Exists(staged.SidecarPath + ".tmp"),
+                TimeSpan.FromSeconds(5));
+            Thread.Sleep(50);
         }
         finally { reader.Dispose(); }
         await reset;
+        Assert.True(sawPendingWrite, "The reader must overlap the checkpoint replacement.");
         using var checkpoint = JsonDocument.Parse(File.ReadAllText(staged.SidecarPath));
         Assert.Equal(0, checkpoint.RootElement.GetProperty("ranges").GetArrayLength());
     }
