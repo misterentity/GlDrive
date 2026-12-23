@@ -47,7 +47,7 @@ public class ConnectionMonitor
         {
             try
             {
-                await _monitorTask.WaitAsync(timeout ?? TimeSpan.FromSeconds(5));
+                await _monitorTask.WaitAsync(timeout ?? TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -72,7 +72,8 @@ public class ConnectionMonitor
         {
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(_config.KeepaliveIntervalSeconds), ct);
+                // Mount can start on the dispatcher, which may stop pumping during shutdown.
+                await Task.Delay(TimeSpan.FromSeconds(_config.KeepaliveIntervalSeconds), ct).ConfigureAwait(false);
 
                 // Health check through an exclusively borrowed session.
                 bool probed;

@@ -60,7 +60,7 @@ public class NewReleaseMonitor
         {
             try
             {
-                await _pollTask.WaitAsync(timeout ?? TimeSpan.FromSeconds(5));
+                await _pollTask.WaitAsync(timeout ?? TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -108,7 +108,8 @@ public class NewReleaseMonitor
                     delay = Math.Max(delay, (int)Math.Clamp(Math.Ceiling((due - DateTime.UtcNow).TotalSeconds), 0, 300));
                     heldUntil = null;
                 }
-                await _delay(TimeSpan.FromSeconds(delay), ct);
+                // Mount can start on the dispatcher, which may stop pumping during shutdown.
+                await _delay(TimeSpan.FromSeconds(delay), ct).ConfigureAwait(false);
 
                 if (_getState() != MountState.Connected)
                     continue;

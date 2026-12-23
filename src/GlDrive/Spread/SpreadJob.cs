@@ -276,7 +276,8 @@ public partial class SpreadJob : IDisposable
     // throttled by its login cap) keeps re-queuing + refreshing until it finishes rather
     // than declaring partial after a fixed couple of retries. Bounded by MaxNoProgressSweeps
     // and the overall hard ceiling.
-    private int _completionRetries;
+    private volatile int _completionRetries;
+    private int _lastInitialScanSweep;
     private int _lastSweepMissing = -1;
     private const int MaxNoProgressSweeps = 6;
 
@@ -1859,9 +1860,8 @@ public partial class SpreadJob : IDisposable
                 if (!scanDone && !ScanFailureClassifier.IsContention(lastError)) mainFailure = lastError;
             }
 
-            // The fallback must never take the LAST spread permit — an FXP borrow waits
-            // 30s while this scan re-runs every ~2s, so an unconditional fallback starves
-            // transfers forever. See CandidatePredicates.ScanMayBorrowSpreadPool.
+            // Routine scans reserve the last permit for transfers. A starved
+            // initial source listing can queue once per idle recovery sweep.
             ct.ThrowIfCancellationRequested();
             if (readStop.IsCancellationRequested) return;
             var yieldedToTransfers = false;
@@ -1871,7 +1871,8 @@ public partial class SpreadJob : IDisposable
                 // EffectiveMaxSize, NOT MaxSize — the account login gate, not the pool's
                 // nominal size, is what bounds FXP concurrency. See v3.10.54.
                 if (!CandidatePredicates.ScanMayBorrowSpreadPool(
-                        spreadPool.ActiveCount, spreadPool.EffectiveMaxSize, mainUsable))
+                        spreadPool.ActiveCount, spreadPool.EffectiveMaxSize, mainUsable)
+                    && !TryReserveInitialScan(serverId, lastError))
                 {
                     yieldedToTransfers = true;
                     Log.Information("Spread scan: yielding {Server}'s spread pool to FXP transfers " +
@@ -4264,6 +4265,41 @@ public partial class SpreadJob : IDisposable
         return trimmed;
     }
 
+    // A busy peer can keep the spread pool full for the entire job. After a
+    // minute without a source LIST, let one initial scan per idle sweep join
+    // the normal bounded borrow queue. Never give routine rescans this priority.
+    internal bool TryReserveInitialScan(string serverId, Exception? mainError)
+    {
+        if (mainError is not OperationCanceledException) return false;
+        lock (_ownershipLock)
+        {
+            var sweep = _completionRetries;
+            if (_sourceScanSucceeded || sweep <= _lastInitialScanSweep || !_sourceServersField.Contains(serverId))
+                return false;
+            _lastInitialScanSweep = sweep;
+            return true;
+        }
+    }
+
+    // Two first files can both see a missing root. A duplicate MKD can get a
+    // permanent dirscript rejection even as the other session starts uploading.
+    // Serialize just the walk per job and destination, including shared parents.
+    // Each session must still CWD independently. Never cache success or ownership.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> _directoryGates = new();
+
+    internal async Task<(bool Ok, string Code, string Message)> PrepareDestinationAsync(
+        string dstId, Func<string, CancellationToken, Task<FtpReply>> execute, string path,
+        CancellationToken ct, Action<string> created, string? existingParent)
+    {
+        var gate = _directoryGates.GetOrAdd(dstId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await FtpDirectoryMaker.EnsurePath(execute, path, ct, created, existingParent);
+        }
+        finally { gate.Release(); }
+    }
+
     private async Task EnsureDirectoryExists(FluentFTP.AsyncFtpClient client, string dstId,
         string basePath, string relativePath, CancellationToken ct)
     {
@@ -4291,10 +4327,10 @@ public partial class SpreadJob : IDisposable
             var separator = requestRoot.LastIndexOf('/');
             existingParent = separator == 0 ? "/" : requestRoot[..separator];
         }
-        var (ok, code, msg) = await Ftp.FtpDirectoryMaker.EnsurePath(client.Execute, fullDir, ct,
+        var (ok, code, msg) = await PrepareDestinationAsync(dstId, client.Execute, fullDir, ct,
             created => RecordCreatedRoot(dstId, basePath, created,
                 RaceLifetimePolicy.AccountIdentity(client.Host, client.Port, client.Credentials.UserName)),
-            existingParent: existingParent);
+            existingParent);
         if (!ok)
         {
             RecordIfPermanent(dstId, basePath, code, msg);
