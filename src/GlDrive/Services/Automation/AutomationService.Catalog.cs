@@ -117,7 +117,7 @@ public sealed partial class AutomationService
         Add("spread.nukes", "Read persisted active nuke observations, including exactness and whether an own-account alert was emitted. No FTP command.", true, false, "offset?:integer", "limit?:integer");
         Add("spread.pause", "Pause an active race.", false, false, "id");
         Add("spread.resume", "Resume a paused race.", false, false, "id");
-        Add("spread.queue_remove", "Remove a queued race by exact section and release name. An already started race must be stopped by ID.", false, true, "section", "releaseName");
+        Add("spread.queue_remove", "Remove a queued race by exact section and release name. An already started race must be stopped by ID. Returns removed:false when the race was stopped but its record stays until its incomplete copy is cleaned up.", false, true, "section", "releaseName");
         Add("spread.fxp", "Copy a file or directory between different connected FTP servers via the app's FXP engine. directory=true recursively copies a directory.", false, true, "sourceServerId", "sourcePath", "destinationServerId", "destinationPath", "directory?:boolean");
         Add("spread.history", "Read persisted race history, newest first.", true, false, "offset?:integer", "limit?:integer");
         Add("spread.report", "Read a daily/section/site race scoreboard from existing local telemetry. Unknown winners stay outside win/loss rates; coverage and malformed/truncated data are reported. days defaults to 1, maximum 90. No FTP traffic.", true, false, "days?:integer");

@@ -189,6 +189,26 @@ public sealed class BulkActionDomainTests : IDisposable
         Assert.Equal("retrying", Assert.Single(new RaceQueueStore(Path.Combine(_root, "race-queue.json")).Load()).RequestId);
     }
 
+    // The single-release command used to report an entry as removed while keeping its cleanup record.
+    [Fact]
+    public void Removing_one_release_reports_whether_its_record_is_really_gone()
+    {
+        using var manager = new SpreadManager(new AppConfig(), _root);
+        PersistedRace Row(string id, bool owned) => RaceControlPolicyTests.Request(owned) with { RequestId = id, ReleaseName = id + ".Release" };
+        var queue = Field<List<PersistedRace>>(manager, "_raceQueue");
+        queue.Add(Row("Plain", false)); queue.Add(Row("Owned", true));
+        queue.Add(Row("Spent", true) with { CleanupOnly = true, CleanupAttempts = RaceLifetimePolicy.MaxCleanupAttempts });
+
+        Assert.Equal(new QueuedRaceRemovalResult(false, false), manager.RemoveQueuedRelease("video", "Missing.Release"));
+        Assert.Equal(new QueuedRaceRemovalResult(true, true), manager.RemoveQueuedRelease("video", "Plain.Release"));
+        Assert.Equal(new QueuedRaceRemovalResult(true, true, true), manager.RemoveQueuedRelease("video", "Spent.Release"));
+        Assert.Equal(new QueuedRaceRemovalResult(true, false), manager.RemoveQueuedRelease("video", "Owned.Release"));
+
+        var kept = Assert.Single(new RaceQueueStore(Path.Combine(_root, "race-queue.json")).Load());
+        Assert.Equal("Owned.Release", kept.ReleaseName);
+        Assert.True(kept.CleanupOnly && kept.HasOwnedPartial);
+    }
+
     [Theory]
     [InlineData("owned-partial")]
     [InlineData("cleanup")]

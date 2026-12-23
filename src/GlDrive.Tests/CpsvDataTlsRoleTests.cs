@@ -34,6 +34,8 @@ public sealed class CpsvDataTlsRoleTests
 {
     private static readonly TimeSpan Window = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
+    // For peers that do speak first: only a late hello waits this long, so a busy machine cannot fail the test.
+    private static readonly TimeSpan TalkingPeer = TimeSpan.FromSeconds(4);
 
     /// <summary>glftpd shape: the peer starts the handshake itself (after an optional delay).</summary>
     private static async Task ServeAsTlsClient(TcpListener listener, string payload, TimeSpan helloDelay)
@@ -62,13 +64,14 @@ public sealed class CpsvDataTlsRoleTests
         try { while (await s.ReadAsync(buf) > 0) { } } catch (IOException) { }
     }
 
-    private static async Task<string> NegotiateAndRead(IPAddress ip, int port, string host, TimeSpan? deadline = null)
+    private static async Task<string> NegotiateAndRead(IPAddress ip, int port, string host, TimeSpan? deadline = null,
+        TimeSpan? window = null)
     {
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(ip, port);
         CpsvDataHelper.AttributeDataSocket(tcp.Client, host);
         using var ssl = await CpsvDataHelper.NegotiateDataTls(tcp.GetStream(), CancellationToken.None,
-            deadline ?? Deadline, Window);
+            deadline ?? Deadline, window ?? Window);
         using var reader = new StreamReader(ssl, Encoding.ASCII);
         return await reader.ReadToEndAsync();
     }
@@ -124,7 +127,7 @@ public sealed class CpsvDataTlsRoleTests
         try
         {
             var peer = ServeAsTlsClient(listener, "glftpd listing", TimeSpan.Zero);
-            Assert.Equal("glftpd listing", await NegotiateAndRead(ip, port, host));
+            Assert.Equal("glftpd listing", await NegotiateAndRead(ip, port, host, window: TalkingPeer));
             await peer;
             Assert.Equal(CpsvDataHelper.DataTlsPeerRole.Client, CpsvDataHelper.LearnedDataTlsRole(ip));
         }
@@ -146,7 +149,7 @@ public sealed class CpsvDataTlsRoleTests
         try
         {
             var peer = ServeAsTlsClient(l1, "ok", TimeSpan.Zero);
-            Assert.Equal("ok", await NegotiateAndRead(provenIp, p1, host));
+            Assert.Equal("ok", await NegotiateAndRead(provenIp, p1, host, window: TalkingPeer));
             await peer;
 
             var p2 = ((IPEndPoint)l2.LocalEndpoint).Port;

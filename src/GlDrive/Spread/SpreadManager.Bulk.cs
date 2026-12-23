@@ -3,6 +3,9 @@ namespace GlDrive.Spread;
 /// <param name="Abandoned">Of <paramref name="Removed"/>, requests whose owned-partial cleanup had
 /// exhausted its retries; their incomplete directories stay on the site.</param>
 public sealed record BulkRaceRemovalResult(int Removed, int Skipped, int Abandoned = 0);
+/// <param name="Removed">The entry is gone. False when it was only stopped: its record stays until its partial copy is cleaned up.</param>
+/// <param name="LeftOnSite">Cleanup had already given up, so an incomplete directory may remain on a site.</param>
+public sealed record QueuedRaceRemovalResult(bool Found, bool Removed, bool LeftOnSite = false);
 public sealed record BulkRaceSiteEditResult(int Changed, int Skipped, bool Saved);
 public sealed record RaceBatchRequest(string Section, string ReleaseName, IReadOnlyList<string> ServerIds,
     SpreadMode Mode, string? KnownSourceServerId = null, string? KnownSourcePath = null);
@@ -112,6 +115,21 @@ public partial class SpreadManager
         string[] waiting;
         lock (_lock) waiting = _raceQueue.Select(request => request.RequestId).ToArray();
         return RemoveQueuedRequests(waiting);
+    }
+
+    /// <summary>Removes one waiting release and reports what really happened to its record.</summary>
+    public QueuedRaceRemovalResult RemoveQueuedRelease(string section, string releaseName)
+    {
+        string[] spent;
+        lock (_lock)
+            spent = _raceQueue.Where(r => r.CleanupAbandoned && IsSameRace(r.ReleaseName, releaseName))
+                .Select(r => r.RequestId).ToArray();
+        // Nothing will ever retry these, so stopping them again would only leave a dead row.
+        var abandoned = spent.Length > 0 ? RemoveQueuedRequests(spent).Abandoned : 0;
+        var stopped = RemoveQueuedRace(section, releaseName);
+        if (abandoned == 0 && !stopped) return new(false, false);
+        lock (_lock)
+            return new(true, !_raceQueue.Any(r => IsSameRace(r.ReleaseName, releaseName)), abandoned > 0);
     }
 
     /// <summary>Stop every running race. Returns how many were told to stop.</summary>

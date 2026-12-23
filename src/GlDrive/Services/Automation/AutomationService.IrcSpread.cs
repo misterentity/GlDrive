@@ -159,9 +159,11 @@ public sealed partial class AutomationService
                 if (!spread.Blacklist.Remove(server, section)) throw new KeyNotFoundException("No exclusion exists for that server/section.");
                 return new { removed = true };
             case "spread.queue_remove":
-                if (!spread.RemoveQueuedRace(Required(a, "section", 128), Required(a, "releaseName", 512)))
-                    throw new KeyNotFoundException("No queued race matches that section/release.");
-                return new { removed = true };
+                var removal = spread.RemoveQueuedRelease(Required(a, "section", 128), Required(a, "releaseName", 512));
+                if (!removal.Found) throw new KeyNotFoundException("No queued race matches that section/release.");
+                return new { removed = removal.Removed, stopped = true, message = !removal.Removed
+                    ? "Stopped, but still listed until its incomplete copy on the site is cleaned up."
+                    : removal.LeftOnSite ? "Removed. Cleanup had already given up, so an incomplete folder may remain on the site." : null };
             case "spread.start": return StartRace(a);
             case "spread.fxp":
             {
