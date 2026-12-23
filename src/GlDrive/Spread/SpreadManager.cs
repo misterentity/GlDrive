@@ -1087,12 +1087,20 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
     private void OnLoginObserved(FtpLoginObservation observation)
     {
         if (!observation.Succeeded || observation.Ghost) return;
+        ResumeHeldPools(server => FtpLoginAccount.From(server.Connection).Key == observation.Account.Key);
+    }
+
+    /// <summary>The site's port reopened during a long hold; admit one normal attempt now.</summary>
+    internal void ReleaseAdmissionHold(string serverId) => ResumeHeldPools(server => server.Id == serverId);
+
+    private void ResumeHeldPools(Func<ServerConfig, bool> matches)
+    {
         var initialize = new List<(string Id, FtpClientFactory Factory)>();
         lock (_lock)
         {
             if (_disposed) return;
             var recovered = _config.Servers.Where(server => _poolAdmissionHolds.ContainsKey(server.Id)
-                && FtpLoginAccount.From(server.Connection).Key == observation.Account.Key).Select(server => server.Id).ToArray();
+                && matches(server)).Select(server => server.Id).ToArray();
             if (recovered.Length == 0) return;
             foreach (var id in recovered)
             {

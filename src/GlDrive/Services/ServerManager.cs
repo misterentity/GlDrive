@@ -327,7 +327,7 @@ public partial class ServerManager : IDisposable
             // remove them immediately, including holds shared by account aliases.
             due = AccountRetryNotBefore(FtpLoginAccount.From(server.Connection));
             var health = GetSiteHealth(serverId);
-            if (_config.Health.TcpProbesEnabled &&
+            if (_config.Health.TcpProbesEnabled && !OpenedByProbe(health) &&
                 health.FailureClass is SiteFailureKind.Unreachable or SiteFailureKind.Timeout &&
                 health.FirstFailureUtc is { } first && DateTimeOffset.UtcNow - first >= TimeSpan.FromMinutes(30) &&
                 health.LastProbeUtc is { } probe && (due == null || probe.AddMinutes(15) > due))

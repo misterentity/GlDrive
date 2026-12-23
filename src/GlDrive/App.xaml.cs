@@ -79,6 +79,8 @@ public partial class App
     private void OnAutomationApprovalRequested(AutomationApprovalRequest request)
     {
         if (Dispatcher.HasShutdownStarted) return;
+        if (request.MobileReview && Remote?.State.Devices.Any(device => !device.Limited) == true)
+            _trayViewModel?.Alerts.PublishApprovalRequired();
         // Avoid carrying request attribution into a window's later callbacks.
         using (ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow())
             _ = Dispatcher.BeginInvoke(() =>

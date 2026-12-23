@@ -7,7 +7,7 @@
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="Recovery Center" FontSize="22" FontWeight="SemiBold"/>
             <TextBlock x:Name="ModeText" TextWrapping="Wrap" Margin="0,8,0,10"/>
-            <TextBlock Text="Settings, FiSH keys and configured credentials can be backed up with a passphrase. Keep the passphrase separately: it is never saved. Queues, trust pins, PMs and histories are outside this backup." TextWrapping="Wrap"/>
+            <TextBlock Text="Settings, FiSH keys, configured credentials and the wishlist can be backed up with a passphrase. Keep the passphrase separately: it is never saved. Queues, trust pins, PMs and histories are outside this backup." TextWrapping="Wrap"/>
             <WrapPanel Margin="0,12,0,8">
                 <TextBlock Text="Passphrase" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <PasswordBox x:Name="PassphraseBox" Width="240" MaxLength="1024"/>

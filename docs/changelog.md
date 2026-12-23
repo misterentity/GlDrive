@@ -12,6 +12,11 @@ not follow conventional-commit syntax — versions are split into **Features**, 
 > that range. The section below covers the recent v3.10 reliability arc; the v1.44 section
 > and earlier follow it.
 
+## v3.20.63 — Faster outage recovery, phone alerts (2026-12-22)
+
+- Long outage holds end when the site's port reopens (opt-in TCP probes). Readable ntfy alerts
+  with approval notices and `alerts.test`; the portable backup includes the wishlist.
+
 ## v3.20.51 — World Monitor, Discord and Streems tabs removed (2026-12-08)
 
 - The three embedded-website tabs are gone from the dashboard, and with them the WebView2

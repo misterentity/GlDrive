@@ -7,7 +7,7 @@ using Serilog;
 namespace GlDrive.Services.Alerts;
 
 public enum AlertSeverity { Information, Warning, Error }
-public enum AlertKind { General, SiteOutage, SiteRecovered, AnnounceSilent, AnnounceRecovered, OwnNuke, RaceComplete, DownloadComplete, DownloadFailed, Digest, Heartbeat, Hook, OwnedReleaseNuke, IrcMention, IrcPrivateMessage }
+public enum AlertKind { General, SiteOutage, SiteRecovered, AnnounceSilent, AnnounceRecovered, OwnNuke, RaceComplete, DownloadComplete, DownloadFailed, Digest, Heartbeat, Hook, OwnedReleaseNuke, IrcMention, IrcPrivateMessage, ApprovalRequired, Test }
 
 public sealed record AlertEvent(AlertKind Kind, AlertSeverity Severity, string Title, string Message,
     string ServerId = "", string Release = "", string Incident = "", string HookEvent = "", string HookStatus = "", bool LocalOnly = false);

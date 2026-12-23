@@ -247,6 +247,7 @@ public class MountRetryAdmissionTests
         Set("_config", config);
         Set("_siteHealth", new SiteHealthTracker(() => null, _ => { }));
         Set("_remountRetryAfter", new ConcurrentDictionary<string, (string, DateTimeOffset)>());
+        Set("_openedByProbe", new ConcurrentDictionary<string, DateTimeOffset>());
         return (manager, server);
 
         void Set(string field, object value) => typeof(ServerManager)

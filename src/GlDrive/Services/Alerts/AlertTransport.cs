@@ -59,9 +59,10 @@ internal sealed class AlertTransport : IDisposable
             await smtp.SendMailAsync(mail, ct).ConfigureAwait(false);
             return;
         }
+        var ntfy = target.Kind == "ntfy" ? NtfyMessage.From(body) : null;
         using var request = target.Kind switch
         {
-            "ntfy" => new HttpRequestMessage(HttpMethod.Post, Https(Required("url"))) { Content = new StringContent(body, Encoding.UTF8, "text/plain") },
+            "ntfy" => new HttpRequestMessage(HttpMethod.Post, Https(Required("url"))) { Content = new StringContent(ntfy!.Body, Encoding.UTF8, "text/plain") },
             "pushover" => new HttpRequestMessage(HttpMethod.Post, "https://api.pushover.net/1/messages.json")
             { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = Required("token"), ["user"] = Required("user"), ["message"] = body }) },
             "telegram" => new HttpRequestMessage(HttpMethod.Post, "https://api.telegram.org/bot" + Uri.EscapeDataString(Required("token")) + "/sendMessage")
@@ -71,6 +72,12 @@ internal sealed class AlertTransport : IDisposable
             "heartbeat" or "webhook" => new HttpRequestMessage(HttpMethod.Post, Https(Required("url"))) { Content = new StringContent(body, Encoding.UTF8, "application/json") },
             _ => throw new InvalidOperationException("Unknown alert target")
         };
+        if (ntfy != null)
+        {
+            request.Headers.Add("Title", ntfy.Title);
+            request.Headers.Add("Priority", ntfy.Priority);
+            request.Headers.Add("Click", ntfy.Click);
+        }
         if (target.Kind == "ntfy" && Field("token").Length > 0)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Field("token"));
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);

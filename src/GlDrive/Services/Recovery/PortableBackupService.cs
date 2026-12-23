@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using GlDrive.AiAgent;
 using GlDrive.Config;
+using GlDrive.Downloads;
 using GlDrive.Irc;
 using GlDrive.Services.Automation;
 using GlDrive.Util;
@@ -12,8 +13,8 @@ using Meziantou.Framework.Win32;
 
 namespace GlDrive.Services.Recovery;
 
-public sealed record PortableBackupSummary(DateTimeOffset CreatedUtc, int Servers, int FishKeys, int Credentials, string Digest = "", int SkippedFishKeys = 0);
-public sealed record PortableImportResult(int ImportedSecrets, int PreservedSecrets, int FailedSecrets, bool RestartRequired = true);
+public sealed record PortableBackupSummary(DateTimeOffset CreatedUtc, int Servers, int FishKeys, int Credentials, string Digest = "", int SkippedFishKeys = 0, int Wishlist = 0);
+public sealed record PortableImportResult(int ImportedSecrets, int PreservedSecrets, int FailedSecrets, bool RestartRequired = true, int WishlistAdded = 0, bool WishlistFailed = false);
 
 /// <summary>Explicit local recovery only. File/KDF work runs off the dispatcher; restored settings use the normal validator.</summary>
 public sealed class PortableBackupService
@@ -24,16 +25,17 @@ public sealed class PortableBackupService
     private readonly Func<string, IReadOnlyDictionary<string, FishKeyEntry>> _readFish;
     private readonly Func<string, FishKeyStore> _fishStore;
     private readonly IPortableCredentialAccess _credentials;
+    private readonly WishlistStore? _wishlist;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public PortableBackupService(ConfigurationAutomation configuration, Func<bool> canImport,
         Func<string, IReadOnlyDictionary<string, FishKeyEntry>>? readFish = null)
-        : this(configuration, canImport, readFish ?? ReadFishFile, id => new FishKeyStore(id), new PortableCredentialAccess()) { }
+        : this(configuration, canImport, readFish ?? ReadFishFile, id => new FishKeyStore(id), new PortableCredentialAccess(), new WishlistStore()) { }
 
     internal PortableBackupService(ConfigurationAutomation configuration, Func<bool> canImport,
         Func<string, IReadOnlyDictionary<string, FishKeyEntry>> readFish, Func<string, FishKeyStore> fishStore,
-        IPortableCredentialAccess credentials)
-    { _configuration = configuration; _canImport = canImport; _readFish = readFish; _fishStore = fishStore; _credentials = credentials; }
+        IPortableCredentialAccess credentials, WishlistStore? wishlist = null)
+    { _wishlist = wishlist; _configuration = configuration; _canImport = canImport; _readFish = readFish; _fishStore = fishStore; _credentials = credentials; }
 
     public async Task<PortableBackupSummary> ExportAsync(string path, string passphrase, CancellationToken ct = default)
     {
@@ -45,7 +47,9 @@ public sealed class PortableBackupService
                 ct.ThrowIfCancellationRequested();
                 var config = _configuration.CurrentSnapshot().AsObject();
                 var typed = config.Deserialize<AppConfig>(ConfigurationAutomation.Json) ?? throw new InvalidDataException("Settings unavailable.");
-                var payload = new PortableBackupPayload { Config = config };
+                var payload = new PortableBackupPayload { Config = config, Wishlist =
+                    // One damaged entry must not make the whole backup impossible.
+                    _wishlist?.Items.Where(item => !string.IsNullOrWhiteSpace(item?.Title)).ToList() ?? [] };
                 var skippedFishKeys = 0;
                 foreach (var server in typed.Servers)
                 {
@@ -181,7 +185,13 @@ public sealed class PortableBackupService
             if (store.TryImportVerified(entries, replaceExistingSecrets)) imported += entries.Count;
             else failed += entries.Count;
         }
-        return new(imported, preserved, failed);
+        var added = 0;
+        var wishlistFailed = false;
+        if (payload.Wishlist.Count > 0 && _wishlist != null)
+            // Adds titles that are missing here. Existing entries and their progress are never replaced.
+            try { added = _wishlist.AddImported(payload.Wishlist); }
+            catch (Exception ex) { wishlistFailed = true; Serilog.Log.Warning(ex, "Wishlist entries could not be imported from the backup"); }
+        return new(imported, preserved, failed, WishlistAdded: added, WishlistFailed: wishlistFailed);
     }
 
     internal static JsonObject PrepareConfiguration(JsonObject backup, JsonObject current, bool replaceSecrets)
@@ -241,6 +251,7 @@ public sealed class PortableBackupService
     private static void Validate(PortableBackupPayload payload)
     {
         if (payload.Version != 1 || payload.Config == null || payload.Fish == null || payload.Credentials == null ||
+            payload.Wishlist == null || payload.Wishlist.Count > 20000 || payload.Wishlist.Any(item => item == null || string.IsNullOrWhiteSpace(item.Title)) ||
             payload.Fish.Count > 10000 || payload.Credentials.Count > 2000)
             throw new InvalidDataException("Unsupported or malformed backup content.");
         var config = payload.Config.Deserialize<AppConfig>(ConfigurationAutomation.Json) ?? throw new InvalidDataException("Backup settings are empty.");
@@ -335,7 +346,8 @@ public sealed class PortableBackupService
     }
 
     private static PortableBackupSummary Summary(PortableBackupPayload payload) =>
-        new(payload.CreatedUtc, payload.Config["servers"]!.AsArray().Count, payload.Fish.Count, payload.Credentials.Count, payload.Digest);
+        new(payload.CreatedUtc, payload.Config["servers"]!.AsArray().Count, payload.Fish.Count, payload.Credentials.Count, payload.Digest,
+            Wishlist: payload.Wishlist.Count);
 
     private static PortableBackupSummary WriteNew(string path, byte[] bytes, string passphrase, CancellationToken ct)
     {
@@ -366,6 +378,8 @@ internal sealed class PortableBackupPayload
     public JsonObject Config { get; set; } = new();
     public List<PortableFishSecret> Fish { get; set; } = [];
     public List<PortableCredentialSecret> Credentials { get; set; } = [];
+    /// <summary>Absent in backups made before 3.20.63, which stay importable.</summary>
+    public List<WishlistItem> Wishlist { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore] public string Digest { get; set; } = "";
 }
 

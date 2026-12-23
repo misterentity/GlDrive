@@ -6,6 +6,9 @@ using Serilog;
 
 namespace GlDrive.Services.Alerts;
 
+/// <summary>Accepted means the provider took the message, not that a phone showed it.</summary>
+public sealed record AlertTestResult(string TargetId, string Kind, bool Accepted, string? Failure);
+
 public sealed class AlertRouter : IDisposable, IAsyncDisposable
 {
     internal event Action<AlertEvent>? Observed;
@@ -32,6 +35,7 @@ public sealed class AlertRouter : IDisposable, IAsyncDisposable
     private Task _completion = Task.CompletedTask;
     private DateOnly? _digestDate;
     private DateTimeOffset _lastHeartbeat;
+    private DateTimeOffset _lastApproval;
     private long _dropped;
     private int _disposed;
     private int _ticking;
@@ -81,6 +85,45 @@ public sealed class AlertRouter : IDisposable, IAsyncDisposable
             QueueDelivery(alert, entryId);
         }
         catch { Log.Warning("Alert processing failed; engine activity is unaffected"); }
+    }
+
+    /// <summary>
+    /// A phone-reviewable approval is waiting. The PC already shows its own prompt, so this only reaches
+    /// outbound targets, and it never carries the tool, its arguments or the requesting client.
+    /// It expires within minutes, so quiet hours and coalescing do not apply; muting its kind does.
+    /// </summary>
+    public void PublishApprovalRequired()
+    {
+        if (!_config.Alerts.Enabled || Volatile.Read(ref _disposed) != 0 ||
+            _config.Alerts.MutedKinds.Contains(nameof(AlertKind.ApprovalRequired), StringComparer.OrdinalIgnoreCase)) return;
+        var now = _now();
+        lock (_deliveryGate)
+        {
+            // A burst of requests is one interruption; the phone lists all of them.
+            if (now >= _lastApproval && now - _lastApproval < TimeSpan.FromSeconds(30)) return;
+            _lastApproval = now;
+        }
+        QueueDelivery(new(AlertKind.ApprovalRequired, AlertSeverity.Error, "", ""));
+    }
+
+    /// <summary>Sends one fixed test message to each enabled push target now and reports the outcome.</summary>
+    public async Task<IReadOnlyList<AlertTestResult>> SendTestAsync(CancellationToken ct)
+    {
+        var results = new List<AlertTestResult>();
+        foreach (var target in _config.Alerts.Targets.Where(t => t.Enabled && t.Kind is not ("webhook" or "heartbeat" or "smtp")).ToArray())
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            try
+            {
+                await _send(target, AlertPayload.Build(new(AlertKind.Test, AlertSeverity.Information, "", ""), target, _config, _secrets()),
+                    deadline.Token).ConfigureAwait(false);
+                results.Add(new(target.Id, target.Kind, true, null));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { results.Add(new(target.Id, target.Kind, false, AlertDeliveryFailure.Classify(ex).FailureClass)); }
+        }
+        return results;
     }
 
     private void ShowTray(AlertEvent alert)

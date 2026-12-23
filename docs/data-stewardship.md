@@ -40,7 +40,8 @@ The passphrase and derived key are never saved. Every export is reopened,
 authenticated and validated before its final filename is published.
 
 The bundle includes settings, full FiSH entries and configured FTP, IRC, proxy,
-API and alert credentials. It does not include SSH installer credentials, trust
+API and alert credentials, and the wishlist. Importing adds wishlist titles missing
+on this PC and leaves existing entries unchanged. It does not include SSH installer credentials, trust
 pins, queues, histories, private messages, downloads or caches. Unattended scheduling
 and full-profile restore are deferred; losing the passphrase makes a bundle unusable.
 

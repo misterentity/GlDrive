@@ -26,7 +26,51 @@ public partial class ServerManager
         _siteHealth = new SiteHealthTracker(Path.Combine(ConfigManager.AppDataPath, "site-health.json"));
         GuardedFtpLogin.LoginObserved += ObserveLoginHealth;
         GuardedFtpLogin.RetryNotBeforeRequested += AccountRetryNotBefore;
+        _ = Task.Run(() => HoldRecoveryLoop(_remountCts.Token));
     }
+
+    // Both record the retry deadline they belong to, so any newer observation voids them.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _portClosedDuring = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _openedByProbe = new();
+
+    private async Task HoldRecoveryLoop(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                foreach (var server in _config.Servers.ToArray())
+                    try { await CheckHeldSite(server, DateTimeOffset.UtcNow, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                    catch (Exception ex) { Log.Warning(ex, "Outage recovery check failed for {ServerId}", server.Id); }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>
+    /// A long hold can outlast the outage by hours. While one runs, look at the TCP port only and
+    /// end the hold when it goes from closed to open. A port that was open all along (a hung or
+    /// limiting BNC) is not recovery, so it never earns an earlier login.
+    /// </summary>
+    internal async Task CheckHeldSite(ServerConfig server, DateTimeOffset now, CancellationToken ct)
+    {
+        if (_disposed || !_config.Health.Enabled || !_config.Health.TcpProbesEnabled || !server.IsFtpActive()) return;
+        var identity = EndpointIdentity(server);
+        if (!_siteHealth.TryReserveRecoveryProbe(server.Id, identity, now)) return;
+        var held = _siteHealth.Get(server.Id, identity);
+        if (held.NextRetryUtc is not { } due) return;
+        if (!await TcpProbe(server.Connection, ct).ConfigureAwait(false)) { _portClosedDuring[server.Id] = due; return; }
+        var wasClosed = held.FailureClass == SiteFailureKind.Refused ||
+            _portClosedDuring.TryGetValue(server.Id, out var closed) && closed == due;
+        if (!wasClosed || !_siteHealth.ReleaseHold(server.Id, identity, due, now)) return;
+        _openedByProbe[server.Id] = now;
+        Log.Information("FTP port for {ServerId} is open again; retrying now instead of waiting until {RetryAtUtc}", server.Id, due);
+        _spreadManager?.ReleaseAdmissionHold(server.Id);
+    }
+
+    private bool OpenedByProbe(SiteHealthSnapshot health) =>
+        health.NextRetryUtc is { } due && _openedByProbe.TryGetValue(health.ServerId, out var opened) && opened == due;
 
     private void StopSiteHealth()
     {
@@ -172,7 +216,7 @@ public partial class ServerManager
         if (!_siteHealth.CanAttempt(server.Id, identity, now))
             throw new SiteRetryDeferredException(snapshot.Message, snapshot.NextRetryUtc);
         if (!_config.Health.TcpProbesEnabled || snapshot.FailureClass is not (SiteFailureKind.Unreachable or SiteFailureKind.Timeout) ||
-            snapshot.FirstFailureUtc is not { } first || now - first < TimeSpan.FromMinutes(30)) return;
+            snapshot.FirstFailureUtc is not { } first || now - first < TimeSpan.FromMinutes(30) || OpenedByProbe(snapshot)) return;
         if (!_siteHealth.TryReserveProbe(server.Id, identity, now))
             throw new SiteRetryDeferredException("TCP probe is waiting for its persisted 15-minute budget", snapshot.LastProbeUtc?.AddMinutes(15));
         if (await TcpProbe(server.Connection, ct).ConfigureAwait(false)) return;

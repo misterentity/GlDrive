@@ -169,6 +169,30 @@ public sealed class SiteHealthTracker
         }
     }
 
+    /// <summary>Shares the persisted 15-minute TCP budget; reserves a check only while a long hold is still running.</summary>
+    public bool TryReserveRecoveryProbe(string serverId, string identity, DateTimeOffset now)
+    {
+        lock (_sync)
+        {
+            var entry = Current(serverId, identity);
+            if (!SiteHealthPolicy.RecoveryProbeDue(entry.FailureClass, entry.FirstFailureUtc, entry.NextRetryUtc, entry.LastProbeUtc, now)) return false;
+            return Save(entry with { LastProbeUtc = now });
+        }
+    }
+
+    /// <summary>Makes one login due now. The outage, its attempts and its ladder step stay until a login succeeds.</summary>
+    public bool ReleaseHold(string serverId, string identity, DateTimeOffset expectedRetryUtc, DateTimeOffset now)
+    {
+        lock (_sync)
+        {
+            var entry = Current(serverId, identity);
+            // Any newer observation (another failure, an account rejection, a cooldown) wins.
+            if (entry.NextRetryUtc != expectedRetryUtc || expectedRetryUtc <= now ||
+                !SiteHealthPolicy.IsTransportOutage(entry.FailureClass)) return false;
+            return Save(entry with { NextRetryUtc = now });
+        }
+    }
+
     private bool Save(SiteHealthEntry entry)
     {
         var next = new Dictionary<string, SiteHealthEntry>(_entries, StringComparer.Ordinal) { [entry.ServerId] = entry };
@@ -212,6 +236,15 @@ public static class SiteHealthPolicy
     public static bool ProbeAllowed(SiteFailureKind failure, DateTimeOffset? firstFailure, DateTimeOffset? previousProbe, DateTimeOffset now) =>
         failure is SiteFailureKind.Unreachable or SiteFailureKind.Timeout &&
         firstFailure.HasValue && now - firstFailure >= TimeSpan.FromMinutes(30) &&
+        (!previousProbe.HasValue || now - previousProbe >= TimeSpan.FromMinutes(15));
+
+    public static bool IsTransportOutage(SiteFailureKind failure) =>
+        failure is SiteFailureKind.Refused or SiteFailureKind.Unreachable or SiteFailureKind.Timeout;
+
+    public static bool RecoveryProbeDue(SiteFailureKind failure, DateTimeOffset? firstFailure, DateTimeOffset? nextRetry,
+        DateTimeOffset? previousProbe, DateTimeOffset now) =>
+        IsTransportOutage(failure) && firstFailure.HasValue && now - firstFailure >= TimeSpan.FromMinutes(30) &&
+        nextRetry - now > TimeSpan.FromMinutes(1) &&
         (!previousProbe.HasValue || now - previousProbe >= TimeSpan.FromMinutes(15));
 
     public static string Describe(SiteFailureKind failure) => failure switch

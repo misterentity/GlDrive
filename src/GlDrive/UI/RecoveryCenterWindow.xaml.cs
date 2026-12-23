@@ -95,7 +95,7 @@ public partial class RecoveryCenterWindow : Window
         try
         {
             var summary = await _backups.ExportAsync(picker.FileName, passphrase);
-            StatusText.Text = $"Backup verified: {summary.Servers} server settings, {summary.FishKeys} FiSH keys, {summary.Credentials} credentials; {summary.SkippedFishKeys} invalid FiSH entries skipped. Keep your passphrase separately.";
+            StatusText.Text = $"Backup verified: {summary.Servers} server settings, {summary.FishKeys} FiSH keys, {summary.Credentials} credentials, {summary.Wishlist} wishlist titles; {summary.SkippedFishKeys} invalid FiSH entries skipped. Keep your passphrase separately.";
         }
         catch { StatusText.Text = "Backup failed. Use a new filename and a passphrase of at least 12 characters; verify credential access and available disk space."; }
         finally { Busy(false); }
@@ -130,7 +130,7 @@ public partial class RecoveryCenterWindow : Window
                     "\n\nA normal restart is required afterward.", "Import validated backup", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             var importer = new PortableBackupService(recovery.Configuration, () => _offline);
             var result = await importer.ImportAsync(picker.FileName, passphrase, replace, expectedDigest: summary.Digest);
-            StatusText.Text = $"Settings imported. Secrets: {result.ImportedSecrets} imported, {result.PreservedSecrets} preserved, {result.FailedSecrets} failed. Restart normally when ready.";
+            StatusText.Text = $"Settings imported. Secrets: {result.ImportedSecrets} imported, {result.PreservedSecrets} preserved, {result.FailedSecrets} failed. Wishlist: {(result.WishlistFailed ? "import failed" : result.WishlistAdded + " added")}. Restart normally when ready.";
             await RefreshInventory();
         }
         catch { StatusText.Text = "Import did not complete. Check the passphrase, backup validity and credential access. Review local settings before restarting."; }
