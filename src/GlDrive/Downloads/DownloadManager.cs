@@ -76,7 +76,7 @@ public class DownloadManager : IDisposable
 
     /// <summary>
     /// Re-check attempts per item while its destination volume is absent. Deliberately NOT
-    /// item.RetryCount: that budget means "attempts this download gets before we call it dead",
+    /// item.RetryCount: that budget limits consecutive retries without completed files,
     /// and an unmounted drive must never exhaust it. In-memory only — a restart re-probes the
     /// drive immediately and, if it is still absent, simply parks again from the first interval.
     /// </summary>
@@ -374,10 +374,11 @@ public class DownloadManager : IDisposable
     public void Retry(string id)
     {
         var item = _store.GetById(id);
-        if (item == null || (item.Status != DownloadStatus.Failed && item.Status != DownloadStatus.Cancelled)) return;
+        if (item == null) return;
 
         lock (_activeCts)
         {
+            if (item.Status is not (DownloadStatus.Failed or DownloadStatus.Cancelled)) return;
             // Let a cancelled worker finish unwinding before another worker owns
             // the same files and download state.
             if (_activeCts.ContainsKey(id))
@@ -385,6 +386,7 @@ public class DownloadManager : IDisposable
                 _restartAfterExit.Add(id);
                 return;
             }
+            item.RetryCount = 0;
             item.Status = DownloadStatus.Queued;
         }
         // Don't reset DownloadedBytes — resume will pick up from partial
@@ -1162,6 +1164,16 @@ public class DownloadManager : IDisposable
                     // handling, with the persisted lookup throttle still in force.
                     ex = new IOException("Release relocation lookup failed: " + lookupError.Message, lookupError);
                 }
+            }
+
+            // A long FTP batch can finish many volumes between broken reads.
+            // Bound retries by consecutive interruptions without a new completed
+            // file. A short read of the same volume cannot buy another window.
+            if (ex is Segmented.InterruptedReadException interrupted &&
+                interrupted.CompletedFiles > item.CompletedFilesAtRetry && _config.MaxRetries > 0)
+            {
+                item.CompletedFilesAtRetry = interrupted.CompletedFiles;
+                item.RetryCount = 0;
             }
 
             // Auto-retry with backoff

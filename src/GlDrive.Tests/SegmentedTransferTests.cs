@@ -176,6 +176,26 @@ public sealed class SegmentedTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task Short_read_reports_newly_finalized_work_only_once_across_resume()
+    {
+        var first = AddFile("a.r00", 10_000);
+        var second = AddFile("b.r01", 100_000);
+        async Task<int> Interrupt()
+        {
+            var lane = new FakeLane(_source, "main") { TruncateAt = 20_000 };
+            var error = await Assert.ThrowsAsync<InterruptedReadException>(() =>
+                new SegmentedTransfer([first, second], Opts(maxFailures: 1)).RunAsync([lane], null, null, default));
+            AssertOnDisk(first);
+            Assert.False(File.Exists(second.LocalPath));
+            return error.CompletedFiles;
+        }
+        Assert.Equal(1, await Interrupt());
+        Assert.Equal(0, await Interrupt());
+        await new SegmentedTransfer([first, second], Opts()).RunAsync([new FakeLane(_source, "recovered")], null, null, default);
+        AssertOnDisk(first, second);
+    }
+
+    [Fact]
     public async Task PrematureEof_IsLaneFailure()
     {
         var f = AddFile("a.r00", 1_000_000);
@@ -201,8 +221,10 @@ public sealed class SegmentedTransferTests : IDisposable
         };
         var completed = new List<TransferFile>();
 
-        await Assert.ThrowsAsync<IOException>(() => new SegmentedTransfer([f],
+        var error = await Assert.ThrowsAnyAsync<IOException>(() => new SegmentedTransfer([f],
             Opts(completed.Add, maxFailures: 1)).RunAsync([lane], null, null, default));
+        if (shortData) Assert.Equal(0, Assert.IsType<InterruptedReadException>(error).CompletedFiles);
+        else Assert.IsType<IOException>(error);
 
         Assert.False(File.Exists(f.LocalPath));
         Assert.True(File.Exists(f.LocalPath + StagedFile.StagingSuffix));

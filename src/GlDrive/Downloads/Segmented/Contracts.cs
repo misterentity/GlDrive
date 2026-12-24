@@ -8,6 +8,13 @@ namespace GlDrive.Downloads.Segmented;
 // as ISegmentLane implementations. Downloads only — FXP racing never goes through here.
 // Plan: docs/superpowers/plans/2026-10-14-multistream-downloads.md
 
+/// <summary>A data stream stopped before its planned end. Only newly committed
+/// nonempty files can advance the retry checkpoint.</summary>
+internal sealed class InterruptedReadException(string message) : IOException(message)
+{
+    internal int CompletedFiles { get; set; }
+}
+
 /// <summary>Half-open byte range [Start, End).</summary>
 public readonly record struct ByteRange(long Start, long End)
 {

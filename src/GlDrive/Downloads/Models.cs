@@ -100,6 +100,9 @@ public class DownloadItem
     public string ServerId { get; set; } = "";
     public string ServerName { get; set; } = "";
     public int RetryCount { get; set; }
+    // Persist the high-water mark so a restart or a replaced volume cannot renew
+    // the retry window again for the same amount of completed work.
+    public int CompletedFilesAtRetry { get; set; }
     /// <summary>Positive incomplete-source evidence survives restarts until verified.</summary>
     public bool SourceCompletionPending { get; set; }
     /// <summary>Managed pulls yield their existing pool connection to racing.</summary>

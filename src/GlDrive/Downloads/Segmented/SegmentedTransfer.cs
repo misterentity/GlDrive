@@ -238,6 +238,20 @@ public sealed class SegmentedTransfer
                     if (run.Lanes.Any(lane => lane.State == LaneState.Yielded) &&
                         run.Lanes.All(lane => lane.State is LaneState.Yielded or LaneState.Done))
                         throw new DownloadLanesYieldedException();
+                // No writers remain. Count finalized files, never staged bytes, callbacks
+                // or a cache hit alone. A failed commit takes the fatal path above.
+                if (run.LastLaneError?.SourceException is InterruptedReadException interrupted)
+                {
+                    int completed = 0;
+                    bool advanced = false;
+                    for (int i = 0; i < _files.Count; i++)
+                    {
+                        if (run.Committed[i] == 0 || _files[i].Size <= 0) continue;
+                        completed++;
+                        if (!run.Staged[i].IsComplete) advanced = true;
+                    }
+                    if (advanced) interrupted.CompletedFiles = completed;
+                }
                 run.LastLaneError?.Throw();
                 throw new InvalidOperationException("No download lanes available");
             }
@@ -466,12 +480,12 @@ public sealed class SegmentedTransfer
                 catch (OperationCanceledException) when (!token.IsCancellationRequested && Volatile.Read(ref interrupt) != 0)
                 {
                     if (Volatile.Read(ref interrupt) == 1) return await YieldAsync();
-                    throw new IOException($"No data for {_options.StallTimeout.TotalSeconds:0}s on {file.Key}");
+                    throw new InterruptedReadException($"No data for {_options.StallTimeout.TotalSeconds:0}s on {file.Key}");
                 }
                 if (n == 0)
                 {
                     if (!unknownSize)
-                        throw new IOException($"Premature end of data at {a.Position} of {file.Key} (expected {a.End})");
+                        throw new InterruptedReadException($"Premature end of data at {a.Position} of {file.Key} (expected {a.End})");
                     await ConfirmEofAsync();
                     run.Scheduler.CompleteUnknown(a);
                     run.Scheduler.Release(a);

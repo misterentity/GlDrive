@@ -641,6 +641,7 @@ public partial class SpreadJob : IDisposable
             // reported as a missing release and parked for an hour (v3.10.46).
             var pathsAnsweredCleanly = 0;
             var pathsErrored = 0;
+            bool sourceLoginHeld = false;
             var probedBases = new List<string>();
 
             // Probe remaining servers for the release
@@ -698,6 +699,15 @@ public partial class SpreadJob : IDisposable
                         }
                     }
                     catch (OperationCanceledException) { throw; }
+                    catch (FtpLoginHeldException held)
+                    {
+                        // A login decision applies to the account, not the path.
+                        // Continue with other sites, including usable alternate sources.
+                        RememberScanAdmissionHold(serverId, held);
+                        if (!config.SpreadSite.NeverSource) sourceLoginHeld = true;
+                        pathsErrored++;
+                        break;
+                    }
                     catch (Exception ex)
                     {
                         // Not evidence of absence — record it so the verdict below can
@@ -736,6 +746,17 @@ public partial class SpreadJob : IDisposable
             pathsErrored += _announcedSources.Count;
             if (sourceServers.Count == 0)
             {
+                if (sourceLoginHeld)
+                {
+                    lock (_ownershipLock)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        WaitReason = "Waiting for source login admission";
+                        State = SpreadJobState.Waiting;
+                    }
+                    Log.Information("Spread queued: {Reason}: {Release}", WaitReason, ReleaseName);
+                    return;
+                }
                 var verdict = CandidatePredicates.ClassifySourceProbe(
                     sourceServers.Count, pathsAnsweredCleanly, pathsErrored);
 

@@ -175,6 +175,34 @@ public sealed class RacePartialPersistenceTests : IDisposable
         Assert.Null(manager.NextRequest(spent, job, _now, false, true));
     }
 
+    [Fact]
+    public async Task Held_source_preserves_identity_and_probe_budget_across_restart()
+    {
+        using var manager = new SpreadManager(new AppConfig(), _directory);
+        var request = RaceLifetimePolicyTests.Request() with
+        {
+            QueuedAtUtc = _now, SourceProbeRetries = RaceLifetimePolicy.MaxSourceProbeRetries
+        };
+        var config = new ServerConfig { Id = "source", Name = "source" };
+        config.SpreadSite.Sections[request.Section] = "/incoming";
+        await using var pool = new GlDrive.Ftp.FtpConnectionPool(null!, 1,
+            new LoginAdmissionTestGate(true, DateTime.UtcNow.AddSeconds(20)));
+        using var job = new SpreadJob(request.Section, request.ReleaseName, request.Mode, new SpreadConfig(),
+            new() { ["source"] = pool }, new(), new() { ["source"] = config },
+            new SpeedTracker(), new SkiplistEvaluator());
+        job.RestorePartial(request);
+        await job.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Null(manager.NextRequest(request, job, _now, false, false));
+        var retry = Assert.IsType<PersistedRace>(manager.NextRequest(request, job, _now, false, true));
+        var restored = Assert.Single(RaceQueueStore.Restore([retry], _now).Races);
+        Assert.Equal(request.RequestId, restored.RequestId);
+        Assert.Equal(request.QueuedAtUtc, restored.QueuedAtUtc);
+        Assert.Equal(request.SourceProbeRetries, restored.SourceProbeRetries);
+        Assert.False(restored.KeepUntilAvailable);
+        Assert.False(restored.IsDue(_now));
+        Assert.True(restored.IsDue(_now.AddSeconds(30)));
+    }
+
     private static SpreadJob EmptySourceJob(PersistedRace request)
     {
         var job = new SpreadJob(request.Section, request.ReleaseName, request.Mode, new SpreadConfig(),

@@ -218,6 +218,26 @@ public sealed class SpreadScanAdmissionTests
     }
 
     [Fact]
+    public async Task Discovery_waits_for_login_once_across_all_paths_without_failing_the_job()
+    {
+        var due = DateTime.UtcNow.AddMinutes(5);
+        var gate = new Gate(() => new FtpLoginHeldException("Synthetic hold", false, due, siteHealthHold: true));
+        await using var pool = new FtpConnectionPool(null!, 1, gate);
+        var pools = new Dictionary<string, FtpConnectionPool> { ["source"] = pool };
+        var config = new ServerConfig { Id = "source", Name = "source",
+            SpreadSite = new() { Sections = new() { ["TV"] = "/TV" } } };
+        using var job = new SpreadJob("TV", "Fixture.S01E01-GROUP", SpreadMode.Race,
+            new SpreadConfig(), pools, pools, new() { ["source"] = config },
+            new SpeedTracker(), new SkiplistEvaluator());
+        await job.RunAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(SpreadJobState.Waiting, job.State);
+        Assert.Null(job.LastError);
+        Assert.Equal(1, gate.Attempts);
+        Assert.False(job.WaitingForFirstFile);
+        Assert.False(job.WaitingForIncompleteRelease);
+    }
+
+    [Fact]
     public async Task Running_race_parks_when_registered_destination_has_no_admitted_connection()
     {
         await using var server = new ListingServer();
@@ -238,12 +258,10 @@ public sealed class SpreadScanAdmissionTests
         Assert.Equal(SpreadJobState.Waiting, job.State);
         Assert.Equal("Waiting for server reconnection", job.WaitReason);
         Assert.Equal(0, Field<int>(job, "_completionRetries"));
-        // Discovery checks the configured section AND the default /recent watch
-        // path. Then one scan observes the hold; one concurrent transfer setup
-        // may also have started before that scan returns.
-        var discoveries = SpreadJob.SourceHintCandidatePaths(configs["destination"], null, "TV", job.ReleaseName).Count;
-        Assert.Equal(2, discoveries);
-        Assert.InRange(gate.Attempts, discoveries + 1, discoveries + 2);
+        // Discovery remembers the hold across both paths and the first scan.
+        // A concurrent transfer setup may also try the account once.
+        Assert.Equal(2, SpreadJob.SourceHintCandidatePaths(configs["destination"], null, "TV", job.ReleaseName).Count);
+        Assert.InRange(gate.Attempts, 1, 2);
         var parkedAttempts = gate.Attempts;
         for (var i = 0; i < 10; i++) await Scan(job, default, "destination");
         Assert.Equal(parkedAttempts, gate.Attempts);

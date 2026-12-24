@@ -14,6 +14,43 @@ namespace GlDrive.Tests;
 public sealed class DownloadSourceCompletionTests
 {
     [Fact]
+    public async Task Explicit_retry_restores_budget_without_discarding_download_progress()
+    {
+        await using var h = new Harness();
+        h.Item.Status = DownloadStatus.Failed;
+        h.Item.RetryCount = 3;
+        h.Item.DownloadedBytes = 123;
+        h.Manager.Retry(h.Item.Id);
+        Assert.Equal(DownloadStatus.Queued, h.Item.Status);
+        Assert.Equal(0, h.Item.RetryCount);
+        Assert.Equal(123, h.Item.DownloadedBytes);
+    }
+
+    [Theory]
+    [InlineData(1, 2, 3)]
+    [InlineData(1, 1, 2)]
+    [InlineData(0, 0, 2)]
+    public async Task Interrupted_reads_only_renew_retries_for_a_new_completion_high_water_mark(
+        int first, int second, int expectedAttempts)
+    {
+        var config = new DownloadConfig { RetryDelaySeconds = 0, VerifySfv = false };
+        await using var h = new Harness(config);
+        config.MaxRetries = 1;
+        h.Source.Files["release.nfo"] = Bytes("info");
+        h.Source.Files["part.r00"] = Bytes("first");
+        h.Source.Files["part.r01"] = Bytes("second");
+        int attempts = 0;
+        h.Source.DownloadFault = _ => new InterruptedReadException("interrupted")
+        {
+            CompletedFiles = ++attempts == 1 ? first : second
+        };
+        await h.RunAsync();
+        Assert.Equal(DownloadStatus.Failed, h.Item.Status);
+        Assert.Equal(expectedAttempts, attempts);
+        Assert.Equal(1, h.Item.RetryCount);
+    }
+
+    [Fact]
     public async Task Timed_login_hold_waits_for_admission_and_preserves_exhausted_retry_budget()
     {
         await using var h = new Harness(new DownloadConfig { RetryDelaySeconds = 1 });
