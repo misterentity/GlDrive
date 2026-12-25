@@ -117,6 +117,8 @@ public partial class SpreadJob : IDisposable
     // attached skip summary read backoff/dirscript=0 cooldown=11 — the contradiction
     // that made this misdiagnosis visible.)
     private volatile int _lastPassDestsEvaluated = 1;
+    // Written and consumed by the scheduling loop, reset on every selection pass.
+    private bool _recheckTransferBeforeParking;
     private DateTime _lastSkipLogAt;
 
     // Dests admitted as fill-only (MKD denied; can only receive into a dir some
@@ -1282,6 +1284,15 @@ public partial class SpreadJob : IDisposable
                         State = SpreadJobState.Completed;
                         Completed?.Invoke(this);
                         return;
+                    }
+
+                    // Missing markers can remain visible while a timed-out upload
+                    // is being rechecked. Parking here loses the in-memory retry
+                    // and can put the owned partial behind fresh work until cleanup.
+                    if (activeCount == 0 && ShouldWaitForUploadRetry(waitingForRelease, waitingForAnnounce, poolsUnavailable))
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(1), token);
+                        continue;
                     }
 
                     if (activeCount == 0 && (waitingForRelease || waitingForAnnounce || poolsUnavailable))
@@ -2601,6 +2612,9 @@ public partial class SpreadJob : IDisposable
         return true;
     }
 
+    internal bool ShouldWaitForUploadRetry(bool waitingForRelease, bool waitingForAnnounce, bool poolsUnavailable) =>
+        waitingForRelease && !waitingForAnnounce && !poolsUnavailable && _recheckTransferBeforeParking;
+
     internal bool HasPendingReleaseInventory()
     {
         lock (_ownershipLock)
@@ -2618,6 +2632,7 @@ public partial class SpreadJob : IDisposable
     private (SpreadFileInfo file, string srcId, string dstId)? FindBestTransfer(
         Dictionary<string, string> sitePaths, SpreadScorer scorer)
     {
+        _recheckTransferBeforeParking = false;
         RefreshLivePools();
         var elapsed = DateTime.UtcNow - StartedAt;
 
@@ -2767,7 +2782,14 @@ public partial class SpreadJob : IDisposable
                         if (IsRequestFill && !HasDestinationOverride(dstId)) continue;
                         destsEvaluated++;
                         if (owners.Contains(dstId)) { skippedOwned++; continue; }
-                        if (_inFlightFiles.Contains((fileName, dstId))) { skippedOwned++; continue; }
+                        if (_inFlightFiles.Contains((fileName, dstId)))
+                        {
+                            // It may settle and register a hold before the loop
+                            // samples active slots. Select again before parking.
+                            _recheckTransferBeforeParking = true;
+                            skippedOwned++;
+                            continue;
+                        }
                         // A later non-empty listing revoked ownership. Retry once, never
                         // send the same version endlessly if the site discards uploads.
                         if (_confirmedSends.Exhausted(fileName, dstId, fileInfo.Size))
@@ -2782,11 +2804,6 @@ public partial class SpreadJob : IDisposable
                         if (!poolsSnap.TryGetValue(dstId, out var dstPoolCd) || dstPoolCd.IsDisposed
                             || dstPoolCd.IsThrottled || _poolRetryAt.GetValueOrDefault(dstId) > now)
                         { skippedCooldown++; continue; }
-
-                        if (_uploadRetryAt.GetValueOrDefault((fileName, dstId)) > now)
-                        { skippedBackoff++; continue; }
-                        if (_completionBackoff.GetValueOrDefault((srcId, dstId)).RetryAt > now)
-                        { skippedBackoff++; continue; }
 
                         // Per-destination backoff. The dest recently failed and
                         // is parked until retryAt; MaxValue means dropped from
@@ -2871,6 +2888,17 @@ public partial class SpreadJob : IDisposable
                         }
                         if (CandidatePredicates.FileRetryCapped(fileTotalFails))
                         { skippedFailures++; continue; }
+
+                        // Only a hold on an otherwise viable transfer is reason to
+                        // keep the slot. A completed file, a blocked destination or
+                        // a spent retry budget must still let an incomplete race yield.
+                        if (_uploadRetryAt.GetValueOrDefault((fileName, dstId)) > now
+                            || _completionBackoff.GetValueOrDefault((srcId, dstId)).RetryAt > now)
+                        {
+                            _recheckTransferBeforeParking = true;
+                            skippedBackoff++;
+                            continue;
+                        }
 
                         candidateCount++;
 

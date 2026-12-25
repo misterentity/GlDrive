@@ -13,6 +13,7 @@ public partial class SpreadJob
     private readonly Dictionary<(string file, string destination), UploadListingProgress> _uploadListingProgress =
         new(new FileDstTupleComparer());
     private bool _cleanupOnly;
+    internal bool CleanupAttempted { get; private set; }
     internal DateTime? CleanupDeferredUntilUtc { get; private set; }
     public RaceStopReason StopReason { get; private set; }
     public int ResumeCount { get; private set; }
@@ -162,6 +163,7 @@ public partial class SpreadJob
     {
         lock (_progressLock)
             if (_activeTransfers.Count > 0) return;
+        CleanupAttempted = true;
         var snapshot = CapturePartialState();
         var deferred = 0;
         DateTime? earliest = null;
@@ -254,7 +256,13 @@ public partial class SpreadJob
                 // A clean negative means the old partial is already gone. Errors do
                 // not establish absence and leave its durable ownership intact.
                 var exists = await Read(() => connection.Client.DirectoryExists(directory.RemotePath, CancellationToken.None));
-                if (!exists) { ForgetOwnedRoot(directory); continue; }
+                if (!exists)
+                {
+                    ForgetOwnedRoot(directory);
+                    Log.Information("Spread cleanup: owned directory no longer present for {Release} on {ServerId}",
+                        ReleaseName, directory.ServerId);
+                    continue;
+                }
                 await List("", 0);
                 var verdict = RaceLifetimePolicy.CleanupVerdict(ReleaseName, directory, files,
                     sawComplete, sawMissing, snapshot, unknownDirectory);

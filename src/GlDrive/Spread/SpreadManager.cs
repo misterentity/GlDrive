@@ -861,7 +861,10 @@ public partial class SpreadManager : IDisposable, GlDrive.Downloads.Segmented.IR
                         try { JobEnded?.Invoke(job); }
                         catch { Log.Warning("Race hook admission failed; completed work is unaffected"); }
                     }
-                    if (job.State == SpreadJobState.Stopped)
+                    if (request.CleanupOnly)
+                        Log.Information("Spread cleanup pass finished: {Release} [{Section}], {Remaining} owned directories retained",
+                            job.ReleaseName, job.Section, partial.Directories.Count);
+                    else if (job.State == SpreadJobState.Stopped)
                         Log.Information("Spread job stopped: {Release} [{Section}]",
                             job.ReleaseName, job.Section);
                     DequeueNextRace();

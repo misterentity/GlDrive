@@ -21,6 +21,72 @@ public sealed class SpreadDupeHeldOwnershipTests
 {
     private const string Sample = "Sample/release-sample.mkv";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Incomplete_inventory_waits_for_an_otherwise_dispatchable_retry(bool routeOnly)
+    {
+        await using var fixture = new Fixture();
+        fixture.Observe("source", 0, (Sample, 100));
+        fixture.Observe("destination", 0, (Sample, 40));
+        var job = fixture.Job;
+        Field<System.Collections.Concurrent.ConcurrentDictionary<string, bool>>(job, "_destHasMissingStub")["destination"] = true;
+        Assert.True(job.HasPendingReleaseInventory());
+        var future = DateTime.UtcNow.AddMinutes(1);
+        var routes = Field<Dictionary<(string, string), (int, DateTime)>>(job, "_completionBackoff");
+        var uploads = Field<Dictionary<(string, string), DateTime>>(job, "_uploadRetryAt");
+        Assert.True(job.RecordTransferFailure(await TimeoutAsync(false), Sample, "source", "destination", future));
+        if (routeOnly) uploads.Clear();
+        else routes.Clear();
+
+        Assert.Null(fixture.NextTransfer());
+        Assert.True(job.ShouldWaitForUploadRetry(job.HasPendingReleaseInventory(), false, false));
+        Assert.False(job.ShouldWaitForUploadRetry(true, false, true));
+        Assert.False(job.ShouldWaitForUploadRetry(true, true, false));
+        Assert.False(fixture.Owns("destination", Sample));
+
+        routes.Clear();
+        uploads.Clear();
+        Assert.Equal(Sample, fixture.NextTransfer()!.Value.file.Name);
+        Assert.False(job.ShouldWaitForUploadRetry(true, false, false));
+    }
+
+    [Theory]
+    [InlineData("delivered")]
+    [InlineData("denied")]
+    [InlineData("capped")]
+    public async Task Obsolete_retry_cannot_pin_incomplete_inventory(string reason)
+    {
+        await using var fixture = new Fixture();
+        fixture.Observe("source", 0, (Sample, 100));
+        var job = fixture.Job;
+        Assert.True(job.RecordTransferFailure(await TimeoutAsync(true), Sample, "source", "destination", DateTime.UtcNow.AddMinutes(1)));
+        Assert.Null(fixture.NextTransfer());
+        if (reason == "delivered") fixture.Observe("destination", 1, (Sample, 100));
+        if (reason == "denied") fixture.ParkOriginalSource();
+        if (reason == "capped")
+            Field<Dictionary<(string, string, string), int>>(job, "_failureCounts")[(Sample, "source", "destination")] = 4;
+
+        Assert.Null(fixture.NextTransfer());
+        Assert.False(job.ShouldWaitForUploadRetry(true, false, false));
+    }
+
+    [Fact]
+    public async Task Transfer_settling_between_selection_and_idle_check_gets_another_pass()
+    {
+        await using var fixture = new Fixture();
+        fixture.Observe("source", 0, (Sample, 100));
+        var job = fixture.Job;
+        var active = Field<HashSet<(string, string)>>(job, "_inFlightFiles");
+        active.Add((Sample, "destination"));
+        Assert.Null(fixture.NextTransfer());
+        active.Clear();
+        Assert.True(job.ShouldWaitForUploadRetry(true, false, false));
+        Assert.False(job.ShouldWaitForUploadRetry(false, false, false));
+        Assert.Equal(Sample, fixture.NextTransfer()!.Value.file.Name);
+        Assert.False(job.ShouldWaitForUploadRetry(true, false, false));
+    }
+
     private static async Task<FxpTransfer> TimeoutAsync(bool source)
     {
         var transfer = new FxpTransfer();

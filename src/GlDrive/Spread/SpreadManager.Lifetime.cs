@@ -55,7 +55,9 @@ public partial class SpreadManager
         if (request.HasOwnedPartial && job.CleanupDeferredUntilUtc is { } due)
             return RaceLifetimePolicy.CleanupRequest(request, now, "Waiting for login admission to check owned partial",
                 due > now ? due : now + RaceLifetimePolicy.CleanupRetryDelay);
-        if (request.CleanupOnly)
+        // Completed jobs can already have spent a full cleanup attempt in
+        // RunAsync. Do not immediately repeat it or report a failed race.
+        if (request.CleanupOnly || job.CleanupAttempted)
             return request.HasOwnedPartial ? RaceLifetimePolicy.RetryCleanup(request, now) : null;
         if (request.HasOwnedPartial && (deadline is { } at && now >= at
                 || job.StopReason is RaceStopReason.SourceGone or RaceStopReason.Deadline))

@@ -41,6 +41,31 @@ public sealed class RacePartialPersistenceTests : IDisposable
         Assert.True(restored.IsDue(due));
     }
 
+    [Fact]
+    public async Task Failed_inline_cleanup_waits_before_retrying_and_preserves_ownership()
+    {
+        var config = new ServerConfig { Id = "dest" };
+        var request = Request();
+        request.Partial!.Directories[0] = request.Partial.Directories[0] with
+            { AccountIdentity = RaceLifetimePolicy.AccountIdentity(config.Connection) };
+        using var manager = new SpreadManager(new AppConfig(), _directory);
+        await using var pool = new GlDrive.Ftp.FtpConnectionPool(null!, 1, new LoginAdmissionTestGate(false, _now));
+        using var job = new SpreadJob(request.Section, request.ReleaseName, request.Mode, new SpreadConfig(),
+            new() { ["dest"] = pool }, new(), new() { ["dest"] = config }, new SpeedTracker(), new SkiplistEvaluator());
+        job.RestorePartial(request);
+        typeof(SpreadJob).GetProperty(nameof(SpreadJob.State))!.SetValue(job, SpreadJobState.Completed);
+        await (Task)typeof(SpreadJob).GetMethod("CleanupOwnedPartialAsync", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(job, null)!;
+        var retry = Assert.IsType<PersistedRace>(manager.NextRequest(request with { Partial = job.CapturePartialState() },
+            job, _now, false, true));
+        Assert.True(retry.CleanupOnly);
+        Assert.False(retry.IsDue(_now));
+        Assert.Equal(_now + RaceLifetimePolicy.CleanupRetryDelay, retry.NextProbeAtUtc);
+        Assert.Equal(1, retry.CleanupAttempts);
+        Assert.Equal(request.RequestId, retry.RequestId);
+        Assert.Single(retry.Partial!.Directories);
+        Assert.DoesNotContain("race failed", retry.WaitReason);
+    }
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "gldrive-partial-" + Guid.NewGuid().ToString("N"));
     private readonly bool _readOnly = ConfigManager.ReadOnly;
     private readonly DateTime _now = DateTime.UtcNow;
